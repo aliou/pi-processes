@@ -16,6 +16,7 @@ import {
 import type { NotifyConfig, WatchState } from "./registry";
 import {
   createNotificationRegistry,
+  DEFAULT_NOTIFY_CONFIG,
   type NotificationRegistry,
 } from "./registry";
 import type {
@@ -23,21 +24,6 @@ import type {
   ProcessNotificationDetails,
   ProcessNotificationKind,
 } from "./types";
-
-const DEFAULT_ATTENTION: Record<
-  "onSuccess" | "onFailure" | "onKilled",
-  Attention
-> = {
-  // Keep in sync with DEFAULT_NOTIFY_CONFIG in tools/notify.ts. Success
-  // defaults to a turn because "context" is only seen by an agent that is
-  // still streaming when the process ends.
-  onSuccess: "turn",
-  onFailure: "turn",
-  // External kills surface as context by default (see DEFAULT_NOTIFY_CONFIG
-  // in tools/notify.ts for rationale). Intentional stops are classified
-  // separately and never reach this branch.
-  onKilled: "context",
-};
 
 export interface NotificationServiceDeps {
   /**
@@ -171,12 +157,12 @@ export function createNotificationService(deps: NotificationServiceDeps): {
   ): Attention {
     switch (kind) {
       case "success":
-        return config?.onSuccess ?? DEFAULT_ATTENTION.onSuccess;
+        return config?.onSuccess ?? DEFAULT_NOTIFY_CONFIG.onSuccess;
       case "failure":
       case "crash":
-        return config?.onFailure ?? DEFAULT_ATTENTION.onFailure;
+        return config?.onFailure ?? DEFAULT_NOTIFY_CONFIG.onFailure;
       case "killed":
-        return config?.onKilled ?? DEFAULT_ATTENTION.onKilled;
+        return config?.onKilled ?? DEFAULT_NOTIFY_CONFIG.onKilled;
       case "log_match":
         return "turn";
       case "log_match_suppressed":
@@ -355,9 +341,9 @@ export function createNotificationService(deps: NotificationServiceDeps): {
     }
     return {
       exitAttention: {
-        success: config.onSuccess ?? DEFAULT_ATTENTION.onSuccess,
-        failure: config.onFailure ?? DEFAULT_ATTENTION.onFailure,
-        killed: config.onKilled ?? DEFAULT_ATTENTION.onKilled,
+        success: config.onSuccess ?? DEFAULT_NOTIFY_CONFIG.onSuccess,
+        failure: config.onFailure ?? DEFAULT_NOTIFY_CONFIG.onFailure,
+        killed: config.onKilled ?? DEFAULT_NOTIFY_CONFIG.onKilled,
       },
       watches: (watchState?.logMatches ?? []).map((entry, index) => ({
         pattern: entry.pattern,

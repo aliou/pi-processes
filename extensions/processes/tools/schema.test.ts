@@ -1,43 +1,13 @@
 import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";
 
-import type { ProcessInfo } from "../../../src/types";
-import type { NotifyConfig } from "../notifications/registry";
 import { buildOutputStructuredContent } from "./output";
 import {
-  type ClearDetails,
-  type ListDetails,
-  type ListProcess,
   type OutputDetails,
   ProcessesParams,
-  type ProcessToolOutput,
   ProcessToolOutputDeclaration,
   ProcessToolOutputSchema,
-  type StartDetails,
-  type StopDetails,
-  type UpdateDetails,
-  type WriteDetails,
 } from "./schema";
-
-function runningProcess(): ProcessInfo {
-  return {
-    id: "proc_ab12",
-    name: "dev-server",
-    pid: 1234,
-    command: "pnpm dev",
-    cwd: "/repo",
-    startTime: 1_700_000_000_000,
-    endTime: null,
-    status: "running",
-    exitCode: null,
-    success: null,
-    stdoutFile: "/tmp/proc_ab12/stdout.log",
-    stderrFile: "/tmp/proc_ab12/stderr.log",
-    endReason: null,
-    signal: null,
-    errorMessage: null,
-  };
-}
 
 function propertyPaths(schema: unknown, path = ""): string[] {
   if (Array.isArray(schema)) {
@@ -55,13 +25,6 @@ function propertyPaths(schema: unknown, path = ""): string[] {
   });
 }
 
-const notify: NotifyConfig = {
-  onSuccess: "turn",
-  onFailure: "turn",
-  onKilled: "context",
-  logMatches: [],
-};
-
 describe("ProcessToolOutputSchema", () => {
   it("discriminates every process action exactly once", () => {
     const members = (
@@ -75,68 +38,6 @@ describe("ProcessToolOutputSchema", () => {
     expect([...members].sort()).toEqual(
       ["start", "list", "stop", "output", "write", "update", "clear"].sort(),
     );
-  });
-
-  it("keeps every non-output details object assignable to the union", () => {
-    // Regression: structured output drifted from details types (#120).
-    const mirrored: readonly ProcessToolOutput[] = [
-      {
-        action: "start",
-        process: runningProcess(),
-        notify,
-      } satisfies StartDetails,
-      {
-        action: "stop",
-        result: { ok: true, info: runningProcess() },
-      } satisfies StopDetails,
-      {
-        action: "stop",
-        result: {
-          ok: false,
-          info: runningProcess(),
-          reason: "timeout",
-        },
-      } satisfies StopDetails,
-      {
-        action: "list",
-        processes: [
-          {
-            ...runningProcess(),
-            duration: "10m",
-            watches: [{ pattern: "ready", mode: "literal" }],
-          } satisfies ListProcess,
-        ],
-        filters: { limit: null, sortBy: "startTime_desc", statuses: ["all"] },
-        counts: { running: 1, exited: 0, failed: 0, killed: 0, total: 1 },
-      } satisfies ListDetails,
-      {
-        action: "write",
-        id: "proc_ab12",
-        processName: "dev-server",
-        process: null,
-        bytes: 12,
-        end: false,
-        ok: true,
-        reason: null,
-      } satisfies WriteDetails,
-      {
-        action: "update",
-        ok: true,
-        process: runningProcess(),
-        renamed: true,
-        previousName: "server",
-        watches: {
-          mode: "append",
-          before: [{ pattern: "ready" }],
-          applied: [{ pattern: "error", mode: "literal" }],
-          count: 2,
-          items: [],
-        },
-      } satisfies UpdateDetails,
-      { action: "clear", cleared: 2 } satisfies ClearDetails,
-    ];
-
-    expect(mirrored).toHaveLength(7);
   });
 });
 

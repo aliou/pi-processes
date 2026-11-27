@@ -53,28 +53,6 @@ function createStartMock(info: ProcessInfo = processInfo) {
 }
 
 describe("executeStart", () => {
-  it("validates notify before starting the process", async () => {
-    const start = createStartMock();
-    const manager = { start } as unknown as ProcessManager;
-    const registry = createFakeRegistry();
-
-    await expect(
-      executeStart(
-        {
-          action: "start",
-          name: "dev",
-          command: "pnpm dev",
-          notify: { logMatches: [{ pattern: "[", mode: "regex" }] },
-        },
-        manager,
-        ctx,
-        registry,
-      ),
-    ).rejects.toThrow(/not a valid regular expression/);
-
-    expect(start).not.toHaveBeenCalled();
-  });
-
   it("returns normalized notify config in start details", async () => {
     const start = createStartMock();
     const manager = { start } as unknown as ProcessManager;

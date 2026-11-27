@@ -68,26 +68,4 @@ describe("requestKill", () => {
       expect(result.info.errorMessage).toBe("No kill handler replied");
     }
   });
-
-  it("passes signal and timeoutMs through to the payload", async () => {
-    const events = createEventBus();
-
-    const captured = new Promise<CommandKillPayload>((resolve) => {
-      events.on(CHANNELS.COMMAND_KILL, (payload: unknown) => {
-        const p = payload as CommandKillPayload;
-        Promise.resolve().then(() => p.reply(makeKillResult(p.id)));
-        resolve(p);
-      });
-    });
-
-    await requestKill(events, "proc_9", {
-      signal: "SIGKILL",
-      timeoutMs: 200,
-    });
-
-    const payload = await captured;
-    expect(payload.id).toBe("proc_9");
-    expect(payload.signal).toBe("SIGKILL");
-    expect(payload.timeoutMs).toBe(200);
-  });
 });

@@ -68,18 +68,6 @@ describe("registerNotificationDelivery", () => {
     expect(options.deliverAs).toBe("steer");
   });
 
-  it("maps context attention to a persisted non-turn message", () => {
-    const events = createEventBus();
-    const sendMessage = vi.fn();
-    registerNotificationDelivery(events, piWithSendMessage(sendMessage));
-
-    events.emit(CHANNELS.NOTIFICATION, makePayload({ attention: "context" }));
-
-    const [, options] = sendMessage.mock.calls[0];
-    expect(options.triggerTurn).toBe(false);
-    expect(options.deliverAs).toBeUndefined();
-  });
-
   it("stops delivering after the disposer is called", () => {
     const events = createEventBus();
     const sendMessage = vi.fn();

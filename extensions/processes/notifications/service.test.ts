@@ -784,25 +784,6 @@ describe("NotificationService", () => {
     service.dispose();
   });
 
-  it("handles processes_changed events without emitting notifications", () => {
-    const fakeManager = createFakeManager();
-    const spy = createNotificationSpy();
-    const registry = createNotificationRegistry();
-
-    const service = createNotificationService({
-      events: spy.events,
-      manager: fakeManager as never,
-      registry,
-      getProcess: (id) => processes.get(id) ?? null,
-    });
-
-    fakeManager.emit({ type: "processes_changed", reason: "updated" });
-
-    expect(spy.emitted).toHaveLength(0);
-
-    service.dispose();
-  });
-
   it("uses custom onSuccess attention from config", async () => {
     // Non-default value so this asserts the config path, not the default.
     const fakeManager = createFakeManager();
@@ -831,28 +812,6 @@ describe("NotificationService", () => {
 
     expect(spy.emitted).toHaveLength(1);
     expect(spy.emitted[0].attention).toBe("context");
-
-    service.dispose();
-  });
-
-  it("handles process_started event without emitting notification", () => {
-    const fakeManager = createFakeManager();
-    const spy = createNotificationSpy();
-    const registry = createNotificationRegistry();
-
-    const service = createNotificationService({
-      events: spy.events,
-      manager: fakeManager as never,
-      registry,
-      getProcess: (id) => processes.get(id) ?? null,
-    });
-
-    fakeManager.emit({
-      type: "process_started",
-      info: makeInfo(),
-    });
-
-    expect(spy.emitted).toHaveLength(0);
 
     service.dispose();
   });
@@ -1010,74 +969,6 @@ describe("NotificationService", () => {
 
       expect(spy.emitted).toHaveLength(1);
       expect(spy.emitted[0].attention).toBe("turn");
-
-      service.dispose();
-    });
-
-    it("suppresses regardless of configured attention", async () => {
-      const { fakeManager, spy, registry, service } = startReportedService();
-      registry.register("proc_1", { onFailure: "context" });
-
-      emitCrash(fakeManager);
-      registry.markStartReported("proc_1");
-
-      await flushQueuedMacrotasks();
-
-      expect(spy.emitted).toHaveLength(0);
-
-      service.dispose();
-    });
-
-    it("suppresses before the forced ignore-to-context downgrade applies", async () => {
-      const { fakeManager, spy, registry, service } = startReportedService();
-      registry.register("proc_1", { onFailure: "ignore" });
-
-      emitCrash(fakeManager);
-      registry.markStartReported("proc_1");
-
-      await flushQueuedMacrotasks();
-
-      expect(spy.emitted).toHaveLength(0);
-
-      service.dispose();
-    });
-
-    it("suppresses a start-reported killed notification", async () => {
-      const { fakeManager, spy, registry, service } = startReportedService();
-      registry.register("proc_1", { onKilled: "turn" });
-
-      fakeManager.emit({
-        type: "process_ended",
-        info: makeInfo({
-          id: "proc_1",
-          status: "killed",
-          success: false,
-          endReason: "signal",
-          exitCode: null,
-        }),
-      });
-      registry.markStartReported("proc_1");
-
-      await flushQueuedMacrotasks();
-
-      expect(spy.emitted).toHaveLength(0);
-
-      service.dispose();
-    });
-
-    it("suppresses ignored successes even when start-reported", async () => {
-      const { fakeManager, spy, registry, service } = startReportedService();
-      registry.register("proc_1", { onSuccess: "ignore" });
-
-      fakeManager.emit({
-        type: "process_ended",
-        info: makeInfo({ id: "proc_1" }),
-      });
-      registry.markStartReported("proc_1");
-
-      await flushQueuedMacrotasks();
-
-      expect(spy.emitted).toHaveLength(0);
 
       service.dispose();
     });

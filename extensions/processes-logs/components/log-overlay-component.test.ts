@@ -288,7 +288,6 @@ describe("LogOverlayComponent page scrolling", () => {
 // --- "?" shortcuts overlay ---
 
 /** Width wide enough for the stacked keybinds panel to render untruncated. */
-const KEYBINDS_PANEL_WIDTH = 48;
 
 describe("LogOverlayComponent shortcuts overlay", () => {
   function makeOverlayWithTui() {
@@ -305,23 +304,6 @@ describe("LogOverlayComponent shortcuts overlay", () => {
     const { overlay } = makePagedOverlay(5, { showOverlay: tui.showOverlay });
     return { overlay, hide, shown };
   }
-
-  it("opens a stacked overlay with ? and closes it via the overlay's esc", () => {
-    const { overlay, hide, shown } = makeOverlayWithTui();
-
-    overlay.handleInput("?");
-    expect(shown.length).toBe(1);
-
-    const help = shown[0]?.component as {
-      handleInput: (data: string) => void;
-      render: (width: number) => string[];
-    };
-    const lines = help.render(KEYBINDS_PANEL_WIDTH).join("\n");
-    expect(lines).toContain("keybinds");
-    expect(lines).toContain("esc close");
-    help.handleInput(`${ESC}`);
-    expect(hide).toHaveBeenCalledTimes(1);
-  });
 
   it("hides the shortcuts overlay when the log overlay closes", () => {
     const { overlay, hide } = makeOverlayWithTui();

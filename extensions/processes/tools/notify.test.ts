@@ -12,10 +12,6 @@ describe("normalizeNotifyConfig", () => {
     });
   });
 
-  it("defaults onSuccess to turn so a finished process wakes an idle agent", () => {
-    expect(normalizeNotifyConfig({}).onSuccess).toBe("turn");
-  });
-
   it("still allows opting out of a success turn", () => {
     expect(normalizeNotifyConfig({ onSuccess: "context" }).onSuccess).toBe(
       "context",

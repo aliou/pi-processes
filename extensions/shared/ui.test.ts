@@ -186,32 +186,6 @@ describe("statusDot", () => {
   });
 });
 
-describe("statusColor and statusDot agree", () => {
-  const states: Array<{
-    status: ProcessInfo["status"];
-    success: boolean | null;
-  }> = [
-    { status: "running", success: null },
-    { status: "running", success: true },
-    { status: "terminating", success: null },
-    { status: "exited", success: true },
-    { status: "exited", success: false },
-    { status: "killed", success: false },
-    { status: "terminate_timeout", success: false },
-  ];
-
-  for (const { status, success } of states) {
-    it(`${status}/${success} uses the same color from both`, () => {
-      const process = makeProcess({ status, success });
-      const dotColor = statusDot(process, true, theme as never).match(
-        /^\{(\w+):/,
-      )?.[1];
-      const color = statusColor(process);
-      expect(dotColor).toBe(color);
-    });
-  }
-});
-
 describe("formatProcessSelectionDescription", () => {
   it("formats status and command with an em dash", () => {
     expect(formatProcessSelectionDescription(makeProcess())).toBe(

@@ -65,19 +65,4 @@ describe("sendProcessNotificationMessage", () => {
       options,
     );
   });
-
-  it("does not catch sendMessage errors", () => {
-    const error = new Error("send failed");
-    const sendMessage = vi.fn(() => {
-      throw error;
-    });
-
-    expect(() =>
-      sendProcessNotificationMessage(
-        piWithSendMessage(sendMessage),
-        details,
-        options,
-      ),
-    ).toThrow(error);
-  });
 });

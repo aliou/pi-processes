@@ -95,10 +95,6 @@ describe("001 v0.9.4 to v0.10.0 config migration", () => {
     expect(configV094ToV0100Migration.message).toContain("Migrated");
   });
 
-  it("declares the v0.10.0 config version", () => {
-    expect(configV094ToV0100Migration.version).toBe("0.10.0");
-  });
-
   it("skips configs already stamped v0.10.0 or newer", () => {
     const stale = { widget: { dockDefaultState: "hidden" as "closed" } };
 

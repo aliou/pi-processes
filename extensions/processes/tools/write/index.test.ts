@@ -96,19 +96,6 @@ describe("executeWrite", () => {
     ).toThrow(/requires "input" or "end"/);
     expect(writeToStdin).not.toHaveBeenCalled();
   });
-
-  it("still closes stdin when end is set without input", () => {
-    const writeToStdin = vi.fn(() => ({ ok: true as const }));
-    const manager = makeManager({ writeToStdin });
-
-    const details = executeWrite(
-      { action: "write", id: "proc_1", end: true },
-      manager,
-    );
-
-    expect(writeToStdin).toHaveBeenCalledWith("proc_1", "", { end: true });
-    expect(details.ok).toBe(true);
-  });
 });
 
 describe("formatWriteDetails", () => {

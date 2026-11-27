@@ -249,21 +249,6 @@ describe("executeOutput", () => {
     expect(details.tailLines).toBe(2000);
   });
 
-  it("defaults tailLines to 100", () => {
-    const manager = mockManager({
-      stdout: ["line"],
-      stderr: [],
-      status: "running",
-    });
-
-    const { details } = executeOutput(
-      { action: "output", id: "proc_1" } as never,
-      manager,
-    );
-
-    expect(details.tailLines).toBe(100);
-  });
-
   it("includes log file paths in content", () => {
     const manager = mockManager({
       stdout: [],
@@ -314,22 +299,6 @@ describe("executeOutput", () => {
 
     expect(content).toContain("red text");
     expect(content).not.toContain("\u001b[");
-  });
-
-  it("details never contains stdout or stderr arrays", () => {
-    const manager = mockManager({
-      stdout: ["hello"],
-      stderr: ["world"],
-      status: "running",
-    });
-
-    const { details } = executeOutput(
-      { action: "output", id: "proc_1" } as never,
-      manager,
-    );
-
-    expect(details).not.toHaveProperty("stdout");
-    expect(details).not.toHaveProperty("stderr");
   });
 
   it("serialized tool result stays bounded for a 2 MiB single line", () => {

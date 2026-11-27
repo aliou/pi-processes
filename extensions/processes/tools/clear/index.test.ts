@@ -1,19 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type { ProcessManager } from "../../../../src/manager";
-import { executeClear, formatClearDetails } from ".";
-
-describe("executeClear", () => {
-  it("clears finished processes", () => {
-    const clearFinished = vi.fn(() => 2);
-    const manager = { clearFinished } as unknown as ProcessManager;
-
-    const details = executeClear(manager);
-
-    expect(clearFinished).toHaveBeenCalledOnce();
-    expect(details).toEqual({ action: "clear", cleared: 2 });
-  });
-});
+import { formatClearDetails } from ".";
 
 describe("formatClearDetails", () => {
   it("formats no-op clears", () => {

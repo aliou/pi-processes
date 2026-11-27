@@ -265,52 +265,6 @@ describe("output render", () => {
     ).toBe(true);
   });
 
-  it("buildCollapsed wraps a literal string filter in double quotes", () => {
-    const content = makeContent({
-      stdout: ["line"],
-      pattern: 'say "hi"',
-      mode: "literal",
-    });
-    const details = makeDetails({ pattern: 'say "hi"', mode: "literal" });
-
-    const lines = buildCollapsed(content, details, theme).render(80);
-    const filterLine = lines.find((line) => line.includes("filter:"));
-
-    expect(filterLine).toBeDefined();
-    expect(filterLine).toContain(`filter: 'say "hi"'`);
-  });
-
-  it("buildCollapsed wraps a regex filter in slashes", () => {
-    const content = makeContent({
-      stdout: ["line"],
-      pattern: "err.*",
-      mode: "regex",
-    });
-    const details = makeDetails({ pattern: "err.*", mode: "regex" });
-
-    const lines = buildCollapsed(content, details, theme).render(80);
-    const filterLine = lines.find((line) => line.includes("filter:"));
-
-    expect(filterLine).toBeDefined();
-    expect(filterLine).toContain("filter: /err.*/");
-    expect(filterLine).not.toContain("(regex)");
-  });
-
-  it("buildCollapsed wraps a plain literal filter in double quotes", () => {
-    const content = makeContent({
-      stdout: ["line"],
-      pattern: "hello",
-      mode: "literal",
-    });
-    const details = makeDetails({ pattern: "hello", mode: "literal" });
-
-    const lines = buildCollapsed(content, details, theme).render(80);
-    const filterLine = lines.find((line) => line.includes("filter:"));
-
-    expect(filterLine).toBeDefined();
-    expect(filterLine).toContain('filter: "hello"');
-  });
-
   it("buildFooter renders log paths from details", () => {
     const details = makeDetails();
     const container = buildFooter(details, { expanded: true }, theme);

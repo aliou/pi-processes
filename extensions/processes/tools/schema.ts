@@ -10,8 +10,6 @@ import {
 } from "../notifications/registry";
 import { MAX_NOTIFY_LOG_MATCHERS, MAX_NOTIFY_PATTERN_LENGTH } from "./notify";
 
-// --- Output action constants ---
-
 export const DEFAULT_OUTPUT_TAIL_LINES = 100;
 export const MAX_OUTPUT_TAIL_LINES = 2000;
 export const MAX_OUTPUT_SCAN_LINES = 5000;
@@ -175,8 +173,6 @@ export type ProcessOutputMatchMode =
   (typeof PROCESS_OUTPUT_MATCH_MODES)[number];
 export type ProcessWatchUpdateMode =
   (typeof PROCESS_WATCH_UPDATE_MODES)[number];
-
-// --- Structured output ---
 
 const KillResultSchema = Type.Union([
   Type.Object({

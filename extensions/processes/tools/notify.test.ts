@@ -96,8 +96,4 @@ describe("normalizeNotifyConfig", () => {
       }),
     ).toThrow(/pattern must not be empty or whitespace-only/);
   });
-
-  // Enum validation (attention, stream, mode) is covered by the tool's
-  // TypeBox schema: Pi validates tool call arguments before execute, so
-  // invalid values never reach normalizeNotifyConfig.
 });

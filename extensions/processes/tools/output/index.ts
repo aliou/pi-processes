@@ -65,8 +65,6 @@ export function executeOutput(
     validateRegex(pattern);
   }
 
-  // Determine scan window: if filtering by pattern, read a larger bounded
-  // window so we can find matches beyond the narrow tail.
   const scanLines = pattern ? MAX_OUTPUT_SCAN_LINES : tailLines;
 
   const output = manager.getOutput(process.id, scanLines);
@@ -76,18 +74,15 @@ export function executeOutput(
     );
   }
 
-  // Apply stream filter
   let stdout: string[] = stream === "stderr" ? [] : output.stdout;
   let stderr: string[] = stream === "stdout" ? [] : output.stderr;
 
-  // Apply pattern filter (filter first, then tail)
   if (pattern) {
     const lineMatcher = compileLineMatcher(pattern, mode);
     stdout = stdout.filter(lineMatcher);
     stderr = stderr.filter(lineMatcher);
   }
 
-  // Tail to requested line count
   stdout = stdout.slice(-tailLines);
   stderr = stderr.slice(-tailLines);
 

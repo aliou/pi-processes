@@ -3,9 +3,7 @@
  * and processes-dock extensions.
  *
  * This module lives outside pi-agnostic `src/` because it depends on the Pi
- * TUI (`Component`, `Theme`). It consolidates the tiny render-component
- * copies and the status-display helpers that were duplicated across the three
- * extensions.
+ * TUI (`Component`, `Theme`).
  */
 
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
@@ -14,10 +12,6 @@ import { type Component, visibleWidth } from "@earendil-works/pi-tui";
 import { LIVE_STATUSES, type ProcessInfo } from "../../src/types";
 import { formatStatus } from "../../src/utils/format";
 import { sanitizeForDisplay } from "./display-text";
-
-// ---------------------------------------------------------------------------
-// Render components
-// ---------------------------------------------------------------------------
 
 /** Render a single line produced by a width-aware callback. */
 export class LineComponent implements Component {
@@ -52,10 +46,6 @@ export class RuleComponent implements Component {
   invalidate(): void {}
 }
 
-// ---------------------------------------------------------------------------
-// Name column / tab width
-// ---------------------------------------------------------------------------
-
 /** Maximum visible width for a process name or tab label. */
 export const MAX_TAB_NAME = 12;
 
@@ -78,10 +68,6 @@ export function clampNameColumn(
   );
   return Math.min(Math.max(longest, min), max);
 }
-
-// ---------------------------------------------------------------------------
-// Status formatting
-// ---------------------------------------------------------------------------
 
 /**
  * The color a process's status should render in. Shared by the status dot

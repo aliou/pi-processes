@@ -83,8 +83,6 @@ export function buildFooter(
   return null;
 }
 
-// --- Collapsed summary ---
-
 function buildWatchSummary(details: UpdateDetails, theme: Theme): Container {
   const container = new Container();
   const { mode, applied, before, count } = details.watches;
@@ -127,13 +125,10 @@ function buildWatchSummary(details: UpdateDetails, theme: Theme): Container {
   return container;
 }
 
-// --- Expanded watch details ---
-
 function buildWatchSection(details: UpdateDetails, theme: Theme): Container {
   const container = new Container();
   const { mode, applied, before, count } = details.watches;
 
-  // Summary line
   if (mode === "append") {
     container.addChild(
       new Text(

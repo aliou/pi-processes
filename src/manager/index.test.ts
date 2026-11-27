@@ -221,8 +221,6 @@ function collectEvents(manager: ProcessManager): ManagerEvent[] {
   return events;
 }
 
-// --- Start / List / Get basics ---
-
 describe("start/list/get basics", () => {
   it("starts a process and returns ProcessInfo", async () => {
     using manager = new ProcessManager();
@@ -270,7 +268,6 @@ describe("start/list/get basics", () => {
   });
 });
 
-// Regression: process start reported an already-exited process as running (#150).
 describe("start immediate-exit grace window", () => {
   it("invokes onSpawn synchronously with public process info", async () => {
     vi.useFakeTimers();
@@ -340,8 +337,6 @@ describe("start immediate-exit grace window", () => {
     expect(info.endTime).toBeNull();
   });
 });
-
-// --- Process lifecycle events ---
 
 describe("lifecycle events", () => {
   it("emits process_started on start", async () => {
@@ -534,8 +529,6 @@ describe("lifecycle events", () => {
   });
 });
 
-// --- Output throttling ---
-
 describe("process_output_changed", () => {
   it("emits process_output_changed on stdout", async () => {
     using manager = new ProcessManager();
@@ -665,8 +658,6 @@ describe("process_output_changed", () => {
   });
 });
 
-// --- killAll ---
-
 describe("killAll", () => {
   it("kills all running processes", async () => {
     using manager = new ProcessManager();
@@ -682,8 +673,6 @@ describe("killAll", () => {
     }
   });
 });
-
-// --- Kill ---
 
 describe("kill", () => {
   it("returns not_found for unknown id", async () => {
@@ -861,8 +850,6 @@ describe("kill", () => {
   });
 });
 
-// --- Write to stdin ---
-
 describe("writeToStdin", () => {
   it("returns not_found for unknown id", async () => {
     using manager = new ProcessManager();
@@ -911,8 +898,6 @@ describe("writeToStdin", () => {
     });
   });
 });
-
-// --- clearFinished ---
 
 describe("clearFinished", () => {
   it("clears finished processes and returns count", async () => {
@@ -1008,8 +993,6 @@ describe("finished record reaping", () => {
   });
 });
 
-// --- Output retrieval ---
-
 describe("output retrieval", () => {
   it("getOutput returns stdout/stderr lines", async () => {
     using manager = new ProcessManager();
@@ -1072,8 +1055,6 @@ describe("output retrieval", () => {
     expect(sizes.stdout).toBeGreaterThan(0);
   });
 });
-
-// --- Adopt ---
 
 describe("adopt", () => {
   function makeAdoptableChild(): FakeChildProcess {

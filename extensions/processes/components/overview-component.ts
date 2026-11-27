@@ -187,8 +187,6 @@ export class OverviewComponent implements Component {
     for (const dispose of this.disposers.splice(0)) dispose();
   }
 
-  // --- refresh / state ---
-
   private refresh(preferredId?: string): void {
     const all = requestProcessList(this.opts.events);
     this.hasAnyProcesses = all.length > 0;
@@ -333,8 +331,6 @@ export class OverviewComponent implements Component {
     const newTotal = this.previewLines.length;
 
     if (follow) {
-      // Show the newest page: the last `available` lines, so the most recent
-      // output is visible immediately on select/open (matching 0.9.4).
       this.previewOffset = Math.max(0, newTotal - available);
     } else {
       this.previewOffset = Math.min(
@@ -403,7 +399,6 @@ export class OverviewComponent implements Component {
   private async pinSelected(): Promise<void> {
     const selected = this.selectedProcess();
     if (!selected) return;
-    // Toggle: if the selected process is already pinned, unpin it.
     const isPinned = this.pinnedId === selected.id;
     if (!isPinned && !LIVE_STATUSES.has(selected.status)) {
       this.requestRender();
@@ -462,8 +457,6 @@ export class OverviewComponent implements Component {
     this.opts.tui.requestRender();
   }
 
-  // --- rendering ---
-
   private buildBody(): Component {
     if (this.processes.length === 0) {
       return new LinesComponent((w) => this.renderEmptyState(w));
@@ -499,7 +492,6 @@ export class OverviewComponent implements Component {
     const titleW = visibleWidth(title);
     const descW = visibleWidth(description);
 
-    // Fixed small block: a couple of blank lines, title, blank, description.
     const lines: string[] = ["", "", "", ""];
 
     const titleRow = 1;
@@ -732,8 +724,6 @@ export class OverviewComponent implements Component {
     ];
   }
 }
-
-// --- formatting helpers (pure, unit-testable) ---
 
 export function formatStatusShort(process: ProcessInfo): string {
   if (LIVE_STATUSES.has(process.status)) return process.status;

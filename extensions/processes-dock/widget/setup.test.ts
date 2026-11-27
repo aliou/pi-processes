@@ -15,8 +15,6 @@ import type {
 import { CHANNELS } from "../../shared/protocol";
 import { setupDockWidgets } from "./setup";
 
-// Regression: dock auto-close after short-lived processes (#86).
-
 function makeProcess(overrides: Partial<ProcessInfo> = {}): ProcessInfo {
   return {
     id: "proc_1",
@@ -221,7 +219,6 @@ describe("dock auto-close", () => {
     }
   });
 
-  // Regression: overview unpin bypassed dock auto-close (#104).
   it("closes when an ended pinned process is unpinned from the overview", () => {
     const h = createHarness();
     try {

@@ -689,14 +689,6 @@ describe("NotificationService", () => {
     service.dispose();
   });
 
-  // --- Issue #54: stale logWatch notifications after clear ---
-  //
-  // When a process with a broad repeating watch finishes and is cleared,
-  // any not-yet-delivered log-match notifications for that process must be
-  // suppressed. The service achieves this by unregistering watches on
-  // process_ended (which runs before clear), so a later process_output_changed
-  // for the cleared id short-circuits (getWatchState returns null).
-
   it("suppresses stale log-match notifications emitted after process_ended for a cleared process", async () => {
     const fakeManager = createFakeManager();
     const spy = createNotificationSpy();

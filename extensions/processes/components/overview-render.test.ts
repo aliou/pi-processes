@@ -578,8 +578,6 @@ describe("overview panel render width safety", () => {
   });
 });
 
-// --- minimal footer hints + "?" shortcuts overlay ---
-
 function makeFooterComponent(tuiOverrides: object = {}) {
   const processes = [
     makeProcess({ id: "proc_1", name: "dev", status: "running" }),

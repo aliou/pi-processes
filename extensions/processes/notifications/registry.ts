@@ -68,6 +68,12 @@ export const NotifyConfigSchema = Type.Object({
 
 export type NotifyConfig = Static<typeof NotifyConfigSchema>;
 
+export const DEFAULT_NOTIFY_CONFIG = {
+  onSuccess: "turn",
+  onFailure: "turn",
+  onKilled: "context",
+} as const satisfies Pick<NotifyConfig, "onSuccess" | "onFailure" | "onKilled">;
+
 export interface WatchMeta {
   revision: number;
   generation: number;

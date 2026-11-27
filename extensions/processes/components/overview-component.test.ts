@@ -1,4 +1,3 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 import type { ProcessInfo } from "../../../src/types";
 import {
@@ -6,16 +5,7 @@ import {
   formatStatusShort,
   type OverviewFilter,
   type OverviewSort,
-  renderStatusDot,
 } from "./overview-component";
-
-function makeTheme(): Theme {
-  return {
-    fg: (color: string, text: string) => `{${color}:${text}}`,
-    bg: (_color: string, text: string) => text,
-    bold: (text: string) => text,
-  } as unknown as Theme;
-}
 
 function makeProcess(overrides: Partial<ProcessInfo> = {}): ProcessInfo {
   return {
@@ -182,63 +172,5 @@ describe("formatStatusShort", () => {
     expect(
       formatStatusShort(makeProcess({ status: "killed", success: false })),
     ).toBe("killed");
-  });
-});
-
-describe("renderStatusDot", () => {
-  const theme = makeTheme();
-
-  it("uses error '!' for failed non-killed processes", () => {
-    const dot = renderStatusDot(
-      makeProcess({ status: "exited", success: false }),
-      false,
-      theme,
-    );
-    expect(dot).toBe("{error:!}");
-  });
-
-  it("uses accent dot for a selected running process", () => {
-    const dot = renderStatusDot(
-      makeProcess({ status: "running" }),
-      true,
-      theme,
-    );
-    expect(dot).toBe("{accent:●}");
-  });
-
-  it("uses dim dot for an unselected running process", () => {
-    const dot = renderStatusDot(
-      makeProcess({ status: "running" }),
-      false,
-      theme,
-    );
-    expect(dot).toBe("{dim:○}");
-  });
-
-  it("uses success dot for exited-ok processes", () => {
-    const dot = renderStatusDot(
-      makeProcess({ status: "exited", success: true }),
-      false,
-      theme,
-    );
-    expect(dot).toBe("{success:✓}");
-  });
-
-  it("uses warning dot for terminating processes", () => {
-    const dot = renderStatusDot(
-      makeProcess({ status: "terminating" }),
-      false,
-      theme,
-    );
-    expect(dot).toBe("{warning:●}");
-  });
-
-  it("uses dim square for killed processes", () => {
-    const dot = renderStatusDot(
-      makeProcess({ status: "killed", success: false }),
-      false,
-      theme,
-    );
-    expect(dot).toBe("{dim:■}");
   });
 });

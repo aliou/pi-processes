@@ -261,40 +261,12 @@ export class OverviewComponent implements Component {
   }
 
   private applyView(processes: ProcessInfo[]): ProcessInfo[] {
-    const filtered = this.filterByMode(processes);
-    const quick = this.quickFilter
-      ? filtered.filter((process) =>
-          process.name.toLowerCase().includes(this.quickFilter.toLowerCase()),
-        )
-      : filtered;
-    return this.sortByMode(quick);
-  }
-
-  private filterByMode(processes: ProcessInfo[]): ProcessInfo[] {
-    if (this.filter === "running") {
-      return processes.filter((process) => LIVE_STATUSES.has(process.status));
-    }
-    if (this.filter === "finished") {
-      return processes.filter((process) => !LIVE_STATUSES.has(process.status));
-    }
-    return processes;
-  }
-
-  private sortByMode(processes: ProcessInfo[]): ProcessInfo[] {
-    const copy = [...processes];
-    if (this.sort === "status") {
-      copy.sort((a, b) => {
-        const aLive = LIVE_STATUSES.has(a.status) ? 1 : 0;
-        const bLive = LIVE_STATUSES.has(b.status) ? 1 : 0;
-        if (bLive !== aLive) return bLive - aLive;
-        return b.startTime - a.startTime;
-      });
-    } else if (this.sort === "started") {
-      copy.sort((a, b) => b.startTime - a.startTime);
-    } else {
-      copy.sort((a, b) => a.name.localeCompare(b.name));
-    }
-    return copy;
+    return applyOverviewView(
+      processes,
+      this.sort,
+      this.filter,
+      this.quickFilter,
+    );
   }
 
   private selectedProcess(): ProcessInfo | null {
@@ -762,8 +734,6 @@ export class OverviewComponent implements Component {
 }
 
 // --- formatting helpers (pure, unit-testable) ---
-
-export { statusDot as renderStatusDot } from "../../shared/ui";
 
 export function formatStatusShort(process: ProcessInfo): string {
   if (LIVE_STATUSES.has(process.status)) return process.status;

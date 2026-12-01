@@ -18,13 +18,13 @@ description: Test workflows for the pi-processes extension. Use when validating 
 Unit and e2e tests cover behavior without needing a running Pi session.
 
 - `pnpm test` runs unit tests (`src/**/*.test.ts`, `extensions/**/*.test.ts`). They mock child processes, the filesystem, timers, and Pi internals.
-- `pnpm test:e2e` runs end-to-end tests (`tests/e2e/**/*.e2e.ts`) against real child processes, real temp directories, and real log files.
+- `pnpm test:e2e` runs manager integration tests from `src/e2e/` and real Pi RPC/TUI tests from `extensions/e2e/`. All use real child processes, temp directories, and log files. Pi tests use scripted faux-provider responses, never a real model.
 
 ### E2E fixtures
 
-E2E tests use `tests/e2e/fixtures.ts`. Each test gets a `cwd` temp directory that is removed on cleanup. Use the injected helpers:
+Manager E2E tests use `src/e2e/fixtures.ts`. Each test gets a `cwd` temp directory that is removed on cleanup. Pi tests use the sandbox helpers under `extensions/e2e/fixtures/`. Use the injected manager helpers or their sandbox equivalents:
 
-- `addScript(name)` copies a fixture script from `tests/e2e/scripts/` into the test's `cwd` and makes it executable.
+- `addScript(name)` copies a fixture script from `src/e2e/scripts/` into the test's `cwd` and makes it executable.
 - `addFile(name, content?)` creates a marker or input file in the test's `cwd`.
 
 Write commands explicitly in tests, such as `./server.sh`, `bash ./crash-on-file.sh`, or `node ./watcher.mjs`.

@@ -5,7 +5,7 @@ Behavioral, model-backed checks for the processes extension. An eval drives a re
 a log watch, does it background with `&` instead of the `process` tool.
 
 Unit behavior belongs in `src/**/*.test.ts` and `extensions/**/*.test.ts`. Integration with real child processes
-belongs in `tests/e2e/`. Only agent *behavior* belongs here.
+belongs in `src/e2e/` and `extensions/e2e/`. Only agent *behavior* belongs here.
 
 Evals make real, paid model calls. They are not part of `pnpm test` and never run on push in CI.
 

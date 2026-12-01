@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 
 import { assert, expect } from "vitest";
-import { ProcessManager } from "../../src/manager";
-import type { ManagerEvent } from "../../src/types";
+import { ProcessManager } from "../manager";
+import type { ManagerEvent } from "../types";
 import { test } from "./fixtures";
 import { collectEvents, waitForEnd } from "./utils";
 

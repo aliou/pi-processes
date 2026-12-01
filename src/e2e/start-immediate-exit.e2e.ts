@@ -1,6 +1,6 @@
 // Regression: process start reported an already-exited process as running (#150).
 import { expect } from "vitest";
-import { ProcessManager } from "../../src/manager";
+import { ProcessManager } from "../manager";
 import { test } from "./fixtures";
 import { collectEvents } from "./utils";
 

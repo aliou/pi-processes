@@ -6,6 +6,7 @@ allowBuilds:
   esbuild: true
   protobufjs: true
   "@google/genai": false
+  node-pty: true
 
 minimumReleaseAgeExclude:
   - '@aliou/pi-utils-settings@0.19.2 || 0.24.0'

@@ -1,9 +1,5 @@
-import type { ProcessManager } from "../../src/manager";
-import {
-  LIVE_STATUSES,
-  type ManagerEvent,
-  type ProcessInfo,
-} from "../../src/types";
+import type { ProcessManager } from "../manager";
+import { LIVE_STATUSES, type ManagerEvent, type ProcessInfo } from "../types";
 
 export function collectEvents(manager: ProcessManager): ManagerEvent[] {
   const events: ManagerEvent[] = [];

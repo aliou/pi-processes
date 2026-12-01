@@ -1,6 +1,6 @@
 import { assert, expect } from "vitest";
-import { ProcessManager } from "../../src/manager";
-import { spawnCommand } from "../../src/utils/command-executor";
+import { ProcessManager } from "../manager";
+import { spawnCommand } from "../utils/command-executor";
 import { test } from "./fixtures";
 import { waitForEnd } from "./utils";
 

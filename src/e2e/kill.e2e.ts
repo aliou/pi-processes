@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 import { assert, expect, vi } from "vitest";
-import { ProcessManager } from "../../src/manager";
+import { ProcessManager } from "../manager";
 import { test } from "./fixtures";
 import { collectEvents } from "./utils";
 

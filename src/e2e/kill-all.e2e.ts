@@ -1,6 +1,6 @@
 import { expect } from "vitest";
-import { ProcessManager } from "../../src/manager";
-import { LIVE_STATUSES } from "../../src/types";
+import { ProcessManager } from "../manager";
+import { LIVE_STATUSES } from "../types";
 import { test } from "./fixtures";
 import { waitForEndedCount } from "./utils";
 

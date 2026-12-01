@@ -32,7 +32,7 @@ pnpm test:e2e
 
 Component roles; run `ls` for the full tree.
 
-- `src/` - Pi-agnostic process management. Zero Pi imports.
+- `src/` - Pi-agnostic process management and its real-process E2Es. Production code has zero Pi imports.
 - `extensions/processes/` - core extension: the `process` tool, settings, lifecycle hooks, event bridge, notifications, and the `/ps` overview panel
 - `extensions/processes-logs/` - `/ps:logs` command and log overlay
 - `extensions/processes-dock/` - dock widget, status widget, and the `/ps:dock` / `/ps:pin` commands
@@ -79,13 +79,13 @@ pnpm lint
 pnpm typecheck
 ```
 
-Useful manual process scripts live under `tests/e2e/scripts/`:
+Useful manual process scripts live under `src/e2e/scripts/`:
 
 ```bash
-./tests/e2e/scripts/continuous-output.sh   # long-running stdout
-./tests/e2e/scripts/error-log.sh            # interleaved info/error on stdout+stderr
-./tests/e2e/scripts/exited-task.sh          # finite, exits 0
-./tests/e2e/scripts/crash-on-file.sh <name>  # waits for a marker file then crashes
+./src/e2e/scripts/continuous-output.sh   # long-running stdout
+./src/e2e/scripts/error-log.sh            # interleaved info/error on stdout+stderr
+./src/e2e/scripts/exited-task.sh          # finite, exits 0
+./src/e2e/scripts/crash-on-file.sh <name>  # waits for a marker file then crashes
 ```
 
 See `.agents/skills/pi-processes-testing/SKILL.md` for the full manual QA workflow and the complete fixture script reference.

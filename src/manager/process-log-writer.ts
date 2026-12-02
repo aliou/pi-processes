@@ -3,7 +3,7 @@ import { close, fstatSync, ftruncate, openSync, write } from "node:fs";
 const WRITE_BATCH_BYTES = 256 * 1024;
 const HIGH_WATER_MARK_BYTES = 64 * 1024;
 
-type QueueEntry = Buffer | null;
+type QueueEntry = string | Buffer | null;
 
 export class ProcessLogWriter {
   private readonly fd: number;
@@ -30,14 +30,16 @@ export class ProcessLogWriter {
   append(data: string | Buffer): void {
     if (!this.acceptsWrites || this.failed) return;
 
-    const chunk = Buffer.from(data);
-    if (this.projectedBytes + chunk.length > this.maxFileBytes) {
+    const chunk = typeof data === "string" ? data : Buffer.from(data);
+    const chunkBytes =
+      typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
+    if (this.projectedBytes + chunkBytes > this.maxFileBytes) {
       this.queue.push(null);
       this.projectedBytes = this.marker.length;
     }
     this.queue.push(chunk);
-    this.projectedBytes += chunk.length;
-    this.pendingBytes += chunk.length;
+    this.projectedBytes += chunkBytes;
+    this.pendingBytes += chunkBytes;
     void this.drain();
   }
 
@@ -114,19 +116,20 @@ export class ProcessLogWriter {
     return true;
   }
 
-  private async writeBatch(first: Buffer): Promise<void> {
+  private async writeBatch(first: string | Buffer): Promise<void> {
     const chunks = [first];
-    let batchBytes = first.length;
+    let batchBytes =
+      typeof first === "string" ? Buffer.byteLength(first) : first.length;
     while (this.queue.length > 0 && this.queue[0] !== null) {
       const next = this.queue[0];
       if (!next || batchBytes + next.length > WRITE_BATCH_BYTES) break;
       chunks.push(next);
-      batchBytes += next.length;
+      batchBytes +=
+        typeof next === "string" ? Buffer.byteLength(next) : next.length;
       this.queue.shift();
     }
 
-    const batch =
-      chunks.length === 1 ? first : Buffer.concat(chunks, batchBytes);
+    const batch = batchBuffer(chunks);
     const written = await writeAll(this.fd, batch);
     this.pendingBytes -= batchBytes;
     if (!written) this.fail();
@@ -166,6 +169,17 @@ export class ProcessLogWriter {
     this.closePromise ??= closeFile(this.fd);
     return this.closePromise;
   }
+}
+
+function batchBuffer(chunks: Array<string | Buffer>): Buffer {
+  if (chunks.every((chunk) => typeof chunk === "string")) {
+    return Buffer.from(chunks.join(""));
+  }
+  return Buffer.concat(
+    chunks.map((chunk) =>
+      typeof chunk === "string" ? Buffer.from(chunk) : chunk,
+    ),
+  );
 }
 
 function truncateDescriptor(fd: number): Promise<boolean> {

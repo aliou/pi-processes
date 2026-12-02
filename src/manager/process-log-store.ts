@@ -1,5 +1,4 @@
 import {
-  appendFileSync,
   closeSync,
   fstatSync,
   mkdirSync,
@@ -9,13 +8,13 @@ import {
   readSync,
   rmSync,
   statSync,
-  truncateSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trimIncompleteUtf8Suffix } from "../utils/buffer";
 import type { ProcessLogPaths } from "./internal-types";
 import { MAX_LOG_FILE_BYTES, MAX_TAIL_READ_BYTES } from "./limits";
+import { ProcessLogWriter } from "./process-log-writer";
 
 const TAIL_CHUNK_BYTES = 64 * 1024;
 const MAX_FULL_FILE_BYTES = MAX_TAIL_READ_BYTES * 8;
@@ -45,7 +44,7 @@ export class ProcessLogStore {
   private logDir: string | null = null;
   private readonly explicitLogDir: string | undefined;
   private readonly maxFileBytes: number;
-  private readonly fileBytes = new Map<string, number>();
+  private readonly writers = new Map<string, ProcessLogWriter>();
 
   constructor(logDir?: string, options?: { maxFileBytes?: number }) {
     this.explicitLogDir = logDir;
@@ -75,25 +74,46 @@ export class ProcessLogStore {
     const stderrFile = join(dir, `${processId}-stderr.log`);
     const combinedFile = join(dir, `${processId}-combined.log`);
 
-    // `appendFileSync("", ...)` does not truncate, so a reused explicit logDir
-    // can hold pre-existing content. Seed the counters from the actual file
-    // sizes so the cap accounts for those bytes.
-    appendFileSync(stdoutFile, "");
-    appendFileSync(stderrFile, "");
-    appendFileSync(combinedFile, "");
-    this.fileBytes.set(stdoutFile, this.sizeOf(stdoutFile));
-    this.fileBytes.set(stderrFile, this.sizeOf(stderrFile));
-    this.fileBytes.set(combinedFile, this.sizeOf(combinedFile));
+    const paths = { stdoutFile, stderrFile, combinedFile };
+    try {
+      this.writers.set(
+        stdoutFile,
+        new ProcessLogWriter(
+          stdoutFile,
+          STDOUT_TRUNCATION_MARKER,
+          this.maxFileBytes,
+        ),
+      );
+      this.writers.set(
+        stderrFile,
+        new ProcessLogWriter(
+          stderrFile,
+          STDERR_TRUNCATION_MARKER,
+          this.maxFileBytes,
+        ),
+      );
+      this.writers.set(
+        combinedFile,
+        new ProcessLogWriter(
+          combinedFile,
+          COMBINED_TRUNCATION_MARKER,
+          this.maxFileBytes,
+        ),
+      );
+    } catch (error) {
+      this.discardWriters(paths);
+      throw error;
+    }
 
-    return { stdoutFile, stderrFile, combinedFile };
+    return paths;
   }
 
   appendStdout(file: string, data: Buffer): void {
-    this.appendCapped(file, data, STDOUT_TRUNCATION_MARKER);
+    this.writers.get(file)?.append(data);
   }
 
   appendStderr(file: string, data: Buffer): void {
-    this.appendCapped(file, data, STDERR_TRUNCATION_MARKER);
+    this.writers.get(file)?.append(data);
   }
 
   appendCombinedLine(
@@ -106,11 +126,42 @@ export class ProcessLogStore {
     // The marker must carry a stream tag, or getCombinedOutput will parse it
     // as untagged stdout. Use the stderr tag so it renders with the warning
     // tone in the dock and overlay.
-    this.appendCapped(file, data, COMBINED_TRUNCATION_MARKER);
+    this.writers.get(file)?.append(data);
   }
 
   appendErrorLine(file: string, message: string): void {
-    this.appendCapped(file, `${message}\n`, STDERR_TRUNCATION_MARKER);
+    this.writers.get(file)?.append(`${message}\n`);
+  }
+
+  flush(paths: ProcessLogPaths): Promise<void> {
+    return Promise.all(
+      this.writersFor(paths).map((writer) => writer.flush()),
+    ).then(() => undefined);
+  }
+
+  finish(paths: ProcessLogPaths): Promise<void> {
+    return Promise.all(
+      this.writersFor(paths).map((writer) => writer.finish()),
+    ).then(() => undefined);
+  }
+
+  shouldPause(paths: ProcessLogPaths, source: "stdout" | "stderr"): boolean {
+    const rawFile = source === "stdout" ? paths.stdoutFile : paths.stderrFile;
+    return Boolean(
+      this.writers.get(rawFile)?.shouldPause() ||
+        this.writers.get(paths.combinedFile)?.shouldPause(),
+    );
+  }
+
+  waitForDrain(
+    paths: ProcessLogPaths,
+    source: "stdout" | "stderr",
+  ): Promise<void> {
+    const rawFile = source === "stdout" ? paths.stdoutFile : paths.stderrFile;
+    return Promise.all([
+      this.writers.get(rawFile)?.waitForDrain(),
+      this.writers.get(paths.combinedFile)?.waitForDrain(),
+    ]).then(() => undefined);
   }
 
   readTailLines(filePath: string, lines: number): string[] {
@@ -241,6 +292,7 @@ export class ProcessLogStore {
   }
 
   removeLogs(paths: ProcessLogPaths): void {
+    this.discardWriters(paths);
     try {
       rmSync(paths.stdoutFile, { force: true });
       rmSync(paths.stderrFile, { force: true });
@@ -251,6 +303,8 @@ export class ProcessLogStore {
   }
 
   cleanup(): void {
+    for (const writer of this.writers.values()) writer.discard();
+    this.writers.clear();
     if (!this.logDir) return;
     try {
       rmSync(this.logDir, { recursive: true, force: true });
@@ -258,46 +312,29 @@ export class ProcessLogStore {
       void _error; // Intentionally ignored
     }
     this.logDir = null;
-    this.fileBytes.clear();
   }
 
   [Symbol.dispose](): void {
     this.cleanup();
   }
 
-  /**
-   * Append `data` to `file`, enforcing the per-file size cap. When the cap
-   * would be exceeded, the file is truncated to zero and restarted with
-   * `marker`, then `data` is written. Returns silently on any fs error,
-   * matching the existing best-effort append behavior. Each file is capped
-   * independently, so the per-stream and combined files can hold different
-   * windows of history after a breach.
-   */
-  private appendCapped(
-    file: string,
-    data: string | Buffer,
-    marker: string,
-  ): void {
-    try {
-      const size = Buffer.byteLength(data as never);
-      const current = this.fileBytes.get(file) ?? 0;
-      if (current + size > this.maxFileBytes) {
-        truncateSync(file, 0);
-        appendFileSync(file, marker);
-        this.fileBytes.set(file, Buffer.byteLength(marker));
-      }
-      appendFileSync(file, data);
-      this.fileBytes.set(file, (this.fileBytes.get(file) ?? 0) + size);
-    } catch (_error) {
-      void _error; // Intentionally ignored
-    }
+  private writersFor(paths: ProcessLogPaths): ProcessLogWriter[] {
+    return [paths.stdoutFile, paths.stderrFile, paths.combinedFile].flatMap(
+      (file) => {
+        const writer = this.writers.get(file);
+        return writer ? [writer] : [];
+      },
+    );
   }
 
-  private sizeOf(file: string): number {
-    try {
-      return statSync(file).size;
-    } catch (_error) {
-      return 0;
+  private discardWriters(paths: ProcessLogPaths): void {
+    for (const file of [
+      paths.stdoutFile,
+      paths.stderrFile,
+      paths.combinedFile,
+    ]) {
+      this.writers.get(file)?.discard();
+      this.writers.delete(file);
     }
   }
 

@@ -195,12 +195,18 @@ Each block shows the call chain and the notification it produces. "Emit" means
 a `CHANNELS.NOTIFICATION` payload with the shown attention; the delivery
 listener then sends it as a Pi message.
 
+`ProcessRuntimeController.finishLogs` appends final partial lines and awaits
+`ProcessLogStore.finish` before an `exited` or `killed` transition. Consequently,
+`process_ended` and its notification follow completed per-stream and combined
+log writes.
+
 #### Normal success
 
 ```
 child process exits 0
   ProcessRuntimeController.child.on("close")          src/manager/process-runtime-controller.ts
-    transition(managed, "exited")
+    await finishLogs(managed)
+      transition(managed, "exited")
       emit process_ended
         NotificationService.handleEvent               extensions/processes/notifications/service.ts
           queueMicrotask → handleProcessEnded
@@ -295,7 +301,7 @@ manager.kill SIGTERM grace period expires, process still alive
     endReason = "kill_timeout"; endTime = Date.now()
     transition(managed, "terminate_timeout")       (no process_ended emit — not exited/killed)
       returns KillResult { ok: false, reason: "timeout" }
-  child.on("close") later → bails on endTime guard, no second process_ended
+  child.on("close") later → finishLogs(managed), no second process_ended
 ```
 
 No notification. The timeout is reported through the tool/command result only.

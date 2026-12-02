@@ -43,6 +43,10 @@ export class ProcessRuntimeController {
     ManagedProcessRecord,
     Set<() => void>
   >();
+  private readonly logFinalizations = new WeakMap<
+    ManagedProcessRecord,
+    Promise<void>
+  >();
   private completionSequence = 0;
   private shuttingDown = false;
 
@@ -154,7 +158,6 @@ export class ProcessRuntimeController {
       managed.errorMessage = "Spawn error: missing pid";
       managed.endTime = Date.now();
       this.releaseRuntimeHandles(managed);
-      this.transition(managed, "exited");
       child.on("error", (err) => {
         this.logs.appendErrorLine(
           managed.stderrFile,
@@ -162,6 +165,11 @@ export class ProcessRuntimeController {
         );
         managed.endReason = "spawn_error";
         managed.errorMessage = err.message;
+      });
+      setImmediate(() => {
+        void this.finishLogs(managed).then(() => {
+          this.transition(managed, "exited");
+        });
       });
       return managed;
     }
@@ -209,19 +217,18 @@ export class ProcessRuntimeController {
 
     managed.exitCode = child.exitCode;
     managed.endTime = Date.now();
-    this.output.flush(managed);
 
     if (child.signalCode) {
       managed.success = false;
       managed.endReason = "signal";
       managed.signal = formatSignalInfo(child.signalCode);
-      this.transition(managed, "killed");
     } else {
       managed.success = child.exitCode === 0;
       managed.endReason = "exit";
       managed.signal = null;
-      this.transition(managed, "exited");
     }
+    const next = child.signalCode ? "killed" : "exited";
+    void this.finishLogs(managed).then(() => this.transition(managed, next));
   }
 
   transition(managed: ManagedProcessRecord, next: typeof managed.status): void {
@@ -332,6 +339,8 @@ export class ProcessRuntimeController {
       // this, `child.on("close")` sees a null endTime, overwrites endReason
       // to "signal", and emits a second (reclassified) process_ended.
       managed.endTime = Date.now();
+      this.output.flush(managed);
+      await this.logs.flush(this.logPaths(managed));
       this.transition(managed, "terminate_timeout");
       return {
         ok: false,
@@ -358,8 +367,8 @@ export class ProcessRuntimeController {
       managed.signal = null;
     }
 
-    this.output.flush(managed);
     this.releaseRuntimeHandles(managed);
+    await this.finishLogs(managed);
     this.transition(managed, "killed");
     return { ok: true, info: formatProcess(managed) };
   }
@@ -484,33 +493,36 @@ export class ProcessRuntimeController {
     child.stdout?.on("data", (data: Buffer) => {
       this.logs.appendStdout(managed.stdoutFile, data);
       this.output.onStdoutChunk(managed, data);
+      this.pauseOnBackpressure(managed, child, "stdout");
     });
 
     child.stderr?.on("data", (data: Buffer) => {
       this.logs.appendStderr(managed.stderrFile, data);
       this.output.onStderrChunk(managed, data);
+      this.pauseOnBackpressure(managed, child, "stderr");
     });
 
     child.on("close", (code, signal) => {
       this.releaseRuntimeHandles(managed);
-      if (managed.endTime) return;
+      if (managed.endTime) {
+        void this.finishLogs(managed);
+        return;
+      }
 
       managed.exitCode = code;
       managed.endTime = Date.now();
-
-      this.output.flush(managed);
 
       if (signal) {
         managed.success = false;
         managed.endReason = "signal";
         managed.signal = formatSignalInfo(signal);
-        this.transition(managed, "killed");
       } else {
         managed.success = code === 0;
         managed.endReason = "exit";
         managed.signal = null;
-        this.transition(managed, "exited");
       }
+      const next = signal ? "killed" : "exited";
+      void this.finishLogs(managed).then(() => this.transition(managed, next));
     });
 
     child.on("error", (err) => {
@@ -535,8 +547,9 @@ export class ProcessRuntimeController {
     managed.endReason = "spawn_error";
     managed.errorMessage = err.message;
     managed.endTime = Date.now();
-    this.output.flush(managed);
-    this.transition(managed, "exited");
+    void this.finishLogs(managed).then(() =>
+      this.transition(managed, "exited"),
+    );
   }
 
   private ensureWatcherRunning(): void {
@@ -566,6 +579,7 @@ export class ProcessRuntimeController {
       // second process_ended. The close handler also bails via the endTime
       // guard, so the timeout classification is preserved as-is.
       if (managed.status === "terminate_timeout") continue;
+      if (this.logFinalizations.has(managed)) continue;
       if (!managed.pid || managed.pid <= 0) continue;
 
       const alive = isProcessGroupAlive(managed.pid);
@@ -575,21 +589,49 @@ export class ProcessRuntimeController {
         managed.endTime = Date.now();
       }
 
-      this.output.flush(managed);
       this.releaseRuntimeHandles(managed);
 
       managed.success = false;
       managed.exitCode = null;
       managed.endReason = "lost";
 
-      if (managed.lastSignalSent) {
-        managed.signal = formatSignalInfo(managed.lastSignalSent);
-        this.transition(managed, "killed");
-      } else {
-        managed.signal = null;
-        this.transition(managed, "exited");
-      }
+      const next = managed.lastSignalSent ? "killed" : "exited";
+      managed.signal = managed.lastSignalSent
+        ? formatSignalInfo(managed.lastSignalSent)
+        : null;
+      void this.finishLogs(managed).then(() => this.transition(managed, next));
     }
+  }
+
+  private pauseOnBackpressure(
+    managed: ManagedProcessRecord,
+    child: ChildProcess,
+    source: "stdout" | "stderr",
+  ): void {
+    const paths = this.logPaths(managed);
+    if (!this.logs.shouldPause(paths, source)) return;
+
+    const stream = source === "stdout" ? child.stdout : child.stderr;
+    stream?.pause();
+    void this.logs.waitForDrain(paths, source).then(() => stream?.resume());
+  }
+
+  private finishLogs(managed: ManagedProcessRecord): Promise<void> {
+    const existing = this.logFinalizations.get(managed);
+    if (existing) return existing;
+
+    this.output.flush(managed);
+    const finalization = this.logs.finish(this.logPaths(managed));
+    this.logFinalizations.set(managed, finalization);
+    return finalization;
+  }
+
+  private logPaths(managed: ManagedProcessRecord) {
+    return {
+      stdoutFile: managed.stdoutFile,
+      stderrFile: managed.stderrFile,
+      combinedFile: managed.combinedFile,
+    };
   }
 
   private releaseRuntimeHandles(managed: ManagedProcessRecord): void {

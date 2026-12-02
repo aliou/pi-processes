@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, write } from "node:fs";
 import { tmpdir } from "node:os";
 import { fs, vol } from "memfs";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,11 @@ import { ProcessLogStore } from "./process-log-store";
 
 vi.mock("node:fs", async () => {
   const { fs: memoryFs } = await import("memfs");
-  return { ...memoryFs, appendFileSync: vi.fn(memoryFs.appendFileSync) };
+  return {
+    ...memoryFs,
+    appendFileSync: vi.fn(memoryFs.appendFileSync),
+    write: vi.fn(memoryFs.write),
+  };
 });
 
 describe("ProcessLogStore", () => {
@@ -38,32 +42,35 @@ describe("ProcessLogStore", () => {
     expect(fs.existsSync(paths.combinedFile)).toBe(true);
   });
 
-  it("appends stdout data", () => {
+  it("appends stdout data", async () => {
     using store = new ProcessLogStore("/tmp/test-logs");
     const paths = store.createLogs("proc_1");
 
     store.appendStdout(paths.stdoutFile, Buffer.from("hello\n"));
+    await store.flush(paths);
 
     const content = fs.readFileSync(paths.stdoutFile, "utf-8");
     expect(content).toBe("hello\n");
   });
 
-  it("appends stderr data", () => {
+  it("appends stderr data", async () => {
     using store = new ProcessLogStore("/tmp/test-logs");
     const paths = store.createLogs("proc_1");
 
     store.appendStderr(paths.stderrFile, Buffer.from("error\n"));
+    await store.flush(paths);
 
     const content = fs.readFileSync(paths.stderrFile, "utf-8");
     expect(content).toBe("error\n");
   });
 
-  it("appends combined lines with stream tag", () => {
+  it("appends combined lines with stream tag", async () => {
     using store = new ProcessLogStore("/tmp/test-logs");
     const paths = store.createLogs("proc_1");
 
     store.appendCombinedLine(paths.combinedFile, "stdout", "out line");
     store.appendCombinedLine(paths.combinedFile, "stderr", "err line");
+    await store.flush(paths);
 
     const content = fs.readFileSync(paths.combinedFile, "utf-8");
     expect(content).toBe("1:out line\n2:err line\n");
@@ -87,14 +94,77 @@ describe("ProcessLogStore", () => {
     expect(vi.mocked(appendFileSync).mock.calls.length).toBeLessThan(100);
   });
 
-  it("appends error lines", () => {
+  it("appends error lines", async () => {
     using store = new ProcessLogStore("/tmp/test-logs");
     const paths = store.createLogs("proc_1");
 
     store.appendErrorLine(paths.stderrFile, "Spawn error: missing pid");
+    await store.flush(paths);
 
     const content = fs.readFileSync(paths.stderrFile, "utf-8");
     expect(content).toBe("Spawn error: missing pid\n");
+  });
+
+  it("drains queued batches and closes writers on finish", async () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+    const data = Buffer.alloc(300 * 1024, 0x78);
+
+    store.appendStdout(paths.stdoutFile, data);
+    await store.finish(paths);
+    store.appendStdout(paths.stdoutFile, Buffer.from("discarded"));
+
+    expect(fs.readFileSync(paths.stdoutFile)).toEqual(data);
+  });
+
+  it("applies backpressure until queued data drains", async () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+    const data = Buffer.alloc(128 * 1024, 0x78);
+
+    store.appendStdout(paths.stdoutFile, data);
+    expect(store.shouldPause(paths, "stdout")).toBe(true);
+    const drained = store.waitForDrain(paths, "stdout");
+    await drained;
+    await store.flush(paths);
+
+    expect(store.shouldPause(paths, "stdout")).toBe(false);
+    expect(fs.readFileSync(paths.stdoutFile)).toEqual(data);
+  });
+
+  it("keeps flush best-effort when an asynchronous write fails", async () => {
+    vi.mocked(write).mockImplementationOnce(((
+      _fd: number,
+      _buffer: Buffer,
+      _offset: number,
+      _length: number,
+      _position: number | null,
+      callback: (error: Error | null, bytesWritten: number) => void,
+    ) => {
+      queueMicrotask(() => callback(new Error("write failed"), 0));
+    }) as typeof write);
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+
+    store.appendStdout(paths.stdoutFile, Buffer.from("first"));
+    await store.flush(paths);
+    store.appendStdout(paths.stdoutFile, Buffer.from("second"));
+    await store.flush(paths);
+
+    expect(fs.readFileSync(paths.stdoutFile, "utf-8")).toBe("");
+    expect(store.shouldPause(paths, "stdout")).toBe(false);
+  });
+
+  it("discards pending writes during cleanup without recreating logs", async () => {
+    const store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+    store.appendStdout(paths.stdoutFile, Buffer.alloc(300 * 1024, 0x78));
+    const flushed = store.flush(paths);
+
+    store.cleanup();
+    await flushed;
+
+    expect(fs.existsSync("/tmp/test-logs")).toBe(false);
   });
 
   it("readTailLines returns last N lines", () => {
@@ -379,7 +449,7 @@ describe("ProcessLogStore", () => {
   });
 
   describe("per-file size cap", () => {
-    it("truncates a stream file once it exceeds the cap", () => {
+    it("truncates a stream file once it exceeds the cap", async () => {
       using store = new ProcessLogStore("/tmp/test-logs", {
         maxFileBytes: 4096,
       });
@@ -388,6 +458,7 @@ describe("ProcessLogStore", () => {
       for (let index = 0; index < 2000; index++) {
         store.appendStdout(paths.stdoutFile, Buffer.from("hello world\n"));
       }
+      await store.flush(paths);
 
       const size = store.getFileSize(paths).stdout;
       expect(size).toBeLessThanOrEqual(4096);
@@ -396,7 +467,7 @@ describe("ProcessLogStore", () => {
       expect(content.startsWith("[log truncated at 64 MB")).toBe(true);
     });
 
-    it("keeps recent lines readable after truncation", () => {
+    it("keeps recent lines readable after truncation", async () => {
       using store = new ProcessLogStore("/tmp/test-logs", {
         maxFileBytes: 4096,
       });
@@ -406,6 +477,7 @@ describe("ProcessLogStore", () => {
         store.appendCombinedLine(paths.combinedFile, "stdout", `line-${index}`);
       }
       store.appendCombinedLine(paths.combinedFile, "stdout", "final line");
+      await store.flush(paths);
 
       const tail = store.readTailLines(paths.combinedFile, 10000);
       expect(tail).toContain("1:final line");
@@ -415,7 +487,7 @@ describe("ProcessLogStore", () => {
       expect(marker?.text).toMatch(/log truncated at 64 MB/);
     });
 
-    it("writes a single oversized append as marker plus the entry", () => {
+    it("writes a single oversized append as marker plus the entry", async () => {
       using store = new ProcessLogStore("/tmp/test-logs", {
         maxFileBytes: 4096,
       });
@@ -423,6 +495,7 @@ describe("ProcessLogStore", () => {
 
       const big = Buffer.from("x".repeat(8000));
       store.appendStdout(paths.stdoutFile, big);
+      await store.flush(paths);
 
       const size = store.getFileSize(paths).stdout;
       const markerBytes = Buffer.byteLength(
@@ -435,7 +508,7 @@ describe("ProcessLogStore", () => {
       expect(content.endsWith("x".repeat(8000))).toBe(true);
     });
 
-    it("seeds the counter from pre-existing file content", () => {
+    it("seeds the counter from pre-existing file content", async () => {
       fs.mkdirSync("/tmp/test-logs", { recursive: true });
       fs.writeFileSync("/tmp/test-logs/proc_1-stdout.log", "x".repeat(4000));
 
@@ -447,6 +520,7 @@ describe("ProcessLogStore", () => {
       // 4000 pre-existing + 200 new would breach the 4096 cap, so the file is
       // truncated and restarted from the marker.
       store.appendStdout(paths.stdoutFile, Buffer.from("y".repeat(200)));
+      await store.flush(paths);
 
       const size = store.getFileSize(paths).stdout;
       expect(size).toBeLessThanOrEqual(4096);

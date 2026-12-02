@@ -33,11 +33,17 @@ function details(
 
 function render(
   messageDetails: ProcessesStoppedDetails | undefined,
-  options: Partial<MessageRenderOptions> = {},
+  options: Partial<Omit<MessageRenderOptions, "keyText" | "keyHint">> = {},
 ): Component {
   const component = renderStoppedNoticeMessage(
     { details: messageDetails },
-    { expanded: false, outputPad: 0, ...options },
+    {
+      expanded: false,
+      outputPad: 0,
+      keyText: () => "ctrl+o",
+      keyHint: () => "ctrl+o to expand",
+      ...options,
+    },
     makeTheme(),
   );
   if (!component) throw new Error("renderer returned no component");
@@ -63,7 +69,12 @@ describe("renderStoppedNoticeMessage", () => {
     expect(
       renderStoppedNoticeMessage(
         {},
-        { expanded: false, outputPad: 0 },
+        {
+          expanded: false,
+          outputPad: 0,
+          keyText: () => "ctrl+o",
+          keyHint: () => "ctrl+o to expand",
+        },
         makeTheme(),
       ),
     ).toBeUndefined();
@@ -101,7 +112,12 @@ describe("renderStoppedNoticeMessage", () => {
     } as Theme;
     const component = renderStoppedNoticeMessage(
       { details: details() },
-      { expanded: true, outputPad: 0 },
+      {
+        expanded: true,
+        outputPad: 0,
+        keyText: () => "ctrl+o",
+        keyHint: () => "ctrl+o to expand",
+      },
       theme,
     );
 

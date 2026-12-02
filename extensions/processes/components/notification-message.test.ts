@@ -43,7 +43,13 @@ function renderEntry(
 ): Component {
   const component = renderProcessNotificationMessage(
     { details },
-    { expanded: false, outputPad: 0, ...options },
+    {
+      expanded: false,
+      outputPad: 0,
+      keyText: () => "",
+      keyHint: () => "",
+      ...options,
+    },
     makeTheme(),
   );
   if (!component) throw new Error("renderer returned no component");
@@ -104,7 +110,7 @@ describe("renderProcessNotificationMessage", () => {
     } as Theme;
     const component = renderProcessNotificationMessage(
       { details: logMatchDetails() },
-      { expanded: false, outputPad: 0 },
+      { expanded: false, outputPad: 0, keyText: () => "", keyHint: () => "" },
       theme,
     );
 
@@ -139,7 +145,7 @@ describe("renderProcessNotificationMessage", () => {
             logMatch: undefined,
           }),
         },
-        { expanded: false, outputPad: 0 },
+        { expanded: false, outputPad: 0, keyText: () => "", keyHint: () => "" },
         theme,
       );
 
@@ -154,7 +160,7 @@ describe("renderProcessNotificationMessage", () => {
     } as Theme;
     const component = renderProcessNotificationMessage(
       { details: logMatchDetails({ attention: "context" }) },
-      { expanded: true, outputPad: 0 },
+      { expanded: true, outputPad: 0, keyText: () => "", keyHint: () => "" },
       theme,
     );
 
@@ -186,7 +192,7 @@ describe("renderProcessNotificationMessage", () => {
           },
         }),
       },
-      { expanded: false, outputPad: 0 },
+      { expanded: false, outputPad: 0, keyText: () => "", keyHint: () => "" },
       theme,
     );
 

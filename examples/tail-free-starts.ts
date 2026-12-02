@@ -405,7 +405,7 @@ export default function (pi: ExtensionAPI) {
           details?: { kind?: string; processId?: string };
         }
       | undefined;
-    if (message?.customType !== "ad-process:notification") return;
+    if (message?.customType !== "pi-processes:notification") return;
     const details = message.details as
       | { kind?: string; processId?: string; exitCode?: number | null }
       | undefined;

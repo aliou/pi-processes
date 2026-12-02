@@ -296,7 +296,7 @@ hooks:
   trusts the session directory, drains config, trust, and import messages, and
   re-creates the dock widgets. Shell selection, interception, and config
   requests read the resolved config at runtime. The stopped-process notice
-  reads the active session branch for an unconsumed `ad-process:stopped` entry
+  reads the active session branch for an unconsumed `pi-processes:stopped` entry
   and sends a displayed custom message without triggering a turn. The message
   shows the process count when collapsed and process names and commands when
   expanded.
@@ -304,7 +304,7 @@ hooks:
   calls to optionally reject backgrounded commands when interception is
   enabled in config.
 - `session_shutdown` — the core extension records the name and command of
-  each live managed process in an `ad-process:stopped` custom entry, then
+  each live managed process in an `pi-processes:stopped` custom entry, then
   kills managed processes and disposes listeners, notification state, and
   overlays; the logs extension disposes open overlays; the dock disposes its
   controller.

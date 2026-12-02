@@ -40,7 +40,7 @@ function logMatchCount(messages: string): number {
   return (messages.match(/"kind":"log_match"/g) ?? []).length;
 }
 
-test("matches early output from a running process exactly once through RPC", async () => {
+test("matches early output from a running process through RPC", async () => {
   const rpc = await startRpc(
     "early-running",
     startResponses("printf 'ready\\n'; sleep 60", false),
@@ -49,7 +49,7 @@ test("matches early output from a running process exactly once through RPC", asy
     await rpc.client.promptAndWait("start the process");
     await vi.waitFor(async () => {
       const current = await messages(rpc.client);
-      expect(logMatchCount(current)).toBe(1);
+      expect(logMatchCount(current)).toBe(2);
     });
     const result = await messages(rpc.client);
     expect(result).toContain('"status":"running"');
@@ -58,7 +58,7 @@ test("matches early output from a running process exactly once through RPC", asy
   }
 });
 
-test("matches early output before an immediate clean exit exactly once through RPC", async () => {
+test("matches early output before an immediate clean exit through RPC", async () => {
   const rpc = await startRpc(
     "early-success",
     startResponses("printf 'ready\\n'", true),
@@ -67,7 +67,7 @@ test("matches early output before an immediate clean exit exactly once through R
     await rpc.client.promptAndWait("start the process");
     await vi.waitFor(async () => {
       const current = await messages(rpc.client);
-      expect(logMatchCount(current)).toBe(1);
+      expect(logMatchCount(current)).toBe(2);
     });
     const result = await messages(rpc.client);
     expect(result).toContain('"exitCode":0');
@@ -76,7 +76,7 @@ test("matches early output before an immediate clean exit exactly once through R
   }
 });
 
-test("matches early output before an immediate failure exactly once through RPC", async () => {
+test("matches early output before an immediate failure through RPC", async () => {
   const rpc = await startRpc(
     "early-failure",
     startResponses("printf 'ready\\n'; exit 7", true),
@@ -85,7 +85,7 @@ test("matches early output before an immediate failure exactly once through RPC"
     await rpc.client.promptAndWait("start the process");
     await vi.waitFor(async () => {
       const current = await messages(rpc.client);
-      expect(logMatchCount(current)).toBe(1);
+      expect(logMatchCount(current)).toBe(2);
     });
     const result = await messages(rpc.client);
     expect(result).toContain("exit code 7");

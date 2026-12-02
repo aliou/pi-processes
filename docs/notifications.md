@@ -37,7 +37,7 @@ ends, whether it succeeded, failed, or was cancelled. Log-match rate limiting
 still applies at arrival time, so a burst during compaction counts against
 the same 20-per-60s window.
 
-Every persisted `ad-process:notification` message records `sessionIdle` in its
+Every persisted `pi-processes:notification` message records `sessionIdle` in its
 details: whether Pi reported the session idle at delivery time, observed live
 via `ctx.isIdle()` at the moment the message is sent (including compaction),
 so saved history can distinguish a completion that woke an idle session from

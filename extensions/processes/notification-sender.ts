@@ -1,6 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { MESSAGE_TYPE_PROCESS_NOTIFICATION } from "./constants";
+import {
+  MESSAGE_TYPE_PROCESS_NOTIFICATION,
+  MESSAGE_TYPE_PROCESS_NOTIFICATION_LEGACY,
+} from "./constants";
 import { buildProcessNotificationContent } from "./notifications/render-content";
 import type {
   Attention,
@@ -46,5 +49,14 @@ export function sendProcessNotificationMessage(
       details,
     },
     options,
+  );
+  pi.sendMessage<ProcessNotificationDetails>(
+    {
+      customType: MESSAGE_TYPE_PROCESS_NOTIFICATION_LEGACY,
+      content: buildProcessNotificationContent(details),
+      display: false,
+      details,
+    },
+    { triggerTurn: false },
   );
 }

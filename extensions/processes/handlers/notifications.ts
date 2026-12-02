@@ -20,7 +20,7 @@ const MAX_LOG_MATCH_NOTIFICATIONS_PER_WINDOW = 20;
  * Delivers notification events emitted on {@link CHANNELS.NOTIFICATION} to Pi as
  * persisted custom messages. This is the core side of the notification fanout:
  * the NotificationService emits language-neutral payloads, and this listener
- * converts each payload into a displayed `ad-process:notification` message with
+ * converts each payload into a displayed `pi-processes:notification` message with
  * the attention-derived send options. UI extensions observe the same channel
  * for display concerns (e.g. log-match highlighting) without importing this
  * module.

@@ -1,5 +1,22 @@
 # @aliou/pi-processes
 
+## 0.14.0
+
+### Minor Changes
+
+- b3e9974: - Record background processes still running at shutdown in an `pi-processes:stopped` session entry.
+  - On the next session start in the same branch, display an unconsumed stopped-process entry without waking the agent.
+  - Show the stopped-process count when collapsed and each process name and command when expanded.
+
+### Patch Changes
+
+- 8c39c62: - Clarify collapsed process notifications with attention labels, semantic outcome colors, durations, and bold backticked process names.
+  - Allow every process notification to expand or collapse on click, with details shown on one joined indented line.
+- acac588: Use a `pi-processes` prefix for persisted message types. `ad-process:notification` is deprecated and will be removed in the future.
+- e66bebf: - Emit a coarse `processes_changed` event when a process transitions to `terminating` or `terminate_timeout`, so `processes:changed` subscribers observe termination states without polling.
+  - Keep the log overlay open during the kill grace period: auto-hide now waits for a final status (`exited`/`killed`) instead of any non-`running` status.
+- 54a7e06: Keep Pi responsive during high-volume process output by batching asynchronous log writes with bounded backpressure and draining logs before process completion events.
+
 ## 0.13.9
 
 ### Patch Changes

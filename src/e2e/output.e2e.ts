@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 
 import { assert, expect } from "vitest";
 import { ProcessManager } from "../manager";
@@ -88,4 +89,34 @@ test("runs a real process and records logs, events, and output", async ({
 
   expect(events.some((event) => event.type === "process_started")).toBe(true);
   expect(events.some((event) => event.type === "process_ended")).toBe(true);
+});
+
+test("keeps the event loop responsive during high-volume stderr", async ({
+  cwd,
+  addScript,
+}) => {
+  using manager = new ProcessManager();
+  addScript("stderr-flood.mjs");
+  const delays: number[] = [];
+  let previous = performance.now();
+  const heartbeat = setInterval(() => {
+    const now = performance.now();
+    delays.push(now - previous - 10);
+    previous = now;
+  }, 10);
+
+  try {
+    const info = await manager.start(
+      "stderr-flood",
+      "node ./stderr-flood.mjs",
+      cwd,
+    );
+    await waitForEnd(manager, info.id);
+  } finally {
+    clearInterval(heartbeat);
+  }
+
+  delays.sort((left, right) => left - right);
+  expect(delays.length).toBeGreaterThan(20);
+  expect(delays[Math.floor(delays.length * 0.95)]).toBeLessThan(50);
 });

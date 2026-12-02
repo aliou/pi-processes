@@ -1,9 +1,15 @@
+import { appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fs, vol } from "memfs";
-import { assert, beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MAX_TAIL_READ_BYTES } from "./limits";
 import { ProcessLogStore } from "./process-log-store";
+
+vi.mock("node:fs", async () => {
+  const { fs: memoryFs } = await import("memfs");
+  return { ...memoryFs, appendFileSync: vi.fn(memoryFs.appendFileSync) };
+});
 
 describe("ProcessLogStore", () => {
   beforeEach(() => {
@@ -61,6 +67,24 @@ describe("ProcessLogStore", () => {
 
     const content = fs.readFileSync(paths.combinedFile, "utf-8");
     expect(content).toBe("1:out line\n2:err line\n");
+  });
+
+  it("coalesces synchronous appends for a burst of combined lines", async () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+    const lines = Array.from({ length: 1_000 }, (_, index) => `line ${index}`);
+    vi.mocked(appendFileSync).mockClear();
+
+    for (const line of lines) {
+      store.appendCombinedLine(paths.combinedFile, "stderr", line);
+    }
+
+    await vi.waitFor(() => {
+      expect(fs.readFileSync(paths.combinedFile, "utf-8")).toBe(
+        lines.map((line) => `2:${line}\n`).join(""),
+      );
+    });
+    expect(vi.mocked(appendFileSync).mock.calls.length).toBeLessThan(100);
   });
 
   it("appends error lines", () => {

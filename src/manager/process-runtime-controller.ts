@@ -235,6 +235,10 @@ export class ProcessRuntimeController {
     if (managed.status === next) return;
     managed.status = next;
 
+    if (next === "terminating" || next === "terminate_timeout") {
+      this.emit({ type: "processes_changed", reason: "updated" });
+    }
+
     if (next === "exited" || next === "killed") {
       managed.completionSequence ??= ++this.completionSequence;
       this.emit({ type: "process_ended", info: formatProcess(managed) });

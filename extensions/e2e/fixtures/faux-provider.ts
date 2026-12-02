@@ -9,6 +9,7 @@ import {
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { CHANNELS, type ProcessesEndedPayload } from "../../shared/protocol";
 
 const ResponsesSchema = Type.Array(
   Type.Object({
@@ -24,6 +25,9 @@ const ResponsesSchema = Type.Array(
     ),
   }),
 );
+
+const endedProcesses = new Set<string>();
+const processEndWaiters = new Map<string, () => void>();
 
 const responseFile = process.env.PI_PROCESSES_E2E_RESPONSES;
 if (!responseFile) throw new Error("PI_PROCESSES_E2E_RESPONSES is required");
@@ -58,38 +62,46 @@ function resolveProcessId(
   ) as JsonObject;
 }
 
-function latestProcess(context: TranscriptContext) {
+function latestProcess(context: TranscriptContext): string {
   for (const message of [...context.messages].reverse()) {
     if (message.role !== "toolResult" || message.toolName !== "process")
       continue;
     const details = message.details as
-      | { process?: { id?: string; pid?: number } }
+      | { process?: { id?: string } }
       | undefined;
-    if (details?.process?.id && details.process.pid !== undefined)
-      return { id: details.process.id, pid: details.process.pid };
+    if (details?.process?.id) return details.process.id;
   }
   throw new Error("No process result is available");
 }
 
 function latestProcessId(context: TranscriptContext): string {
-  return latestProcess(context).id;
+  return latestProcess(context);
 }
 
 async function waitForProcessEnd(context: TranscriptContext): Promise<void> {
-  const { id, pid } = latestProcess(context);
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
-      throw error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`Timed out waiting for process ${id} to end`);
+  const id = latestProcess(context);
+  if (endedProcesses.has(id)) return;
+
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      processEndWaiters.delete(id);
+      reject(new Error(`Timed out waiting for process ${id} to end`));
+    }, 5_000);
+    processEndWaiters.set(id, () => {
+      clearTimeout(timeout);
+      resolve();
+    });
+    if (!endedProcesses.has(id)) return;
+    processEndWaiters.get(id)?.();
+  });
 }
 
 export default function fauxProviderExtension(pi: ExtensionAPI): void {
   pi.registerProvider(faux.provider);
+  pi.events.on(CHANNELS.ENDED, (payload) => {
+    const info = payload as ProcessesEndedPayload;
+    endedProcesses.add(info.id);
+    processEndWaiters.get(info.id)?.();
+    processEndWaiters.delete(info.id);
+  });
 }

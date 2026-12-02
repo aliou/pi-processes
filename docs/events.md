@@ -89,8 +89,12 @@ process start | processes:command:start | processes:command:adopt
             → kind: success | failure | crash | killed
             → attention: turn | context
 
+  → process stop transitions the process to terminating
+    → processes:changed { reason: "updated" }
+
   → process stop times out with a surviving process group
     → transition to terminate_timeout
+    → processes:changed { reason: "updated" }
     → return KillResult { ok: false, reason: "timeout" }
     → no process_ended
     → no processes:ended
@@ -136,9 +140,10 @@ following a process; the dock updates preview lines for pinned widgets.
 Fired whenever process state changes: `reason` is `"started"`, `"ended"`,
 `"updated"`, or `"cleared"`. It is a coarse refresh signal — subscribers
 re-query process state rather than reconstructing it from the event alone.
-Emitted alongside start and end broadcasts, with `reason: "updated"` after a
-rename, and with `reason: "cleared"` after `/ps:clear` or automatic reaping
-removes finished processes from the registry.
+Emitted alongside start and end broadcasts, and with `reason: "updated"`
+when a process transitions to `terminating` or `terminate_timeout` during a
+stop, after a rename, and with `reason: "cleared"` after `/ps:clear` or
+automatic reaping removes finished processes from the registry.
 
 ## Requests
 
@@ -278,7 +283,8 @@ cross-extension protocol.
 - `process_output_changed` — new output accumulated, carrying appended lines
   and any dropped-line count. Also drives log subscriptions.
 - `processes_changed` — a registry record changed. `reason` is `"updated"`
-  after a rename or `"cleared"` after finished records are removed by
+  after a rename or when a stop moves a process to `terminating` or
+  `terminate_timeout`, and `"cleared"` after finished records are removed by
   `/ps:clear` or automatic reaping.
 
 ## Pi Lifecycle Events

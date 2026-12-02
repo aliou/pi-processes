@@ -9,6 +9,8 @@ import {
 } from "./limits";
 import type { ProcessLogStore } from "./process-log-store";
 
+const EMPTY_BUFFER = Buffer.alloc(0);
+
 interface ProcessOutputDeps {
   emit: (event: ManagerEvent) => void;
   logStore: ProcessLogStore;
@@ -195,7 +197,7 @@ export class ProcessOutput {
       );
       onLine(line);
       if (completeLines.length < MAX_LINES_PER_EMIT) completeLines.push(line);
-      pending = Buffer.alloc(0);
+      pending = EMPTY_BUFFER;
       cursor = newline + 1;
       newline = data.indexOf(0x0a, cursor);
     }
@@ -244,6 +246,9 @@ export class ProcessOutput {
 
     const totalLength = pendingEnd + segmentEnd;
     if (totalLength <= MAX_PENDING_LINE_BYTES) {
+    if (pendingEnd === 0 && totalLength <= MAX_PENDING_LINE_BYTES) {
+      return segment.toString("utf-8", 0, segmentEnd);
+    }
       return Buffer.concat(
         [pending.subarray(0, pendingEnd), segment.subarray(0, segmentEnd)],
         totalLength,

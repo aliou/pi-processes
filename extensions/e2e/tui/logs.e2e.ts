@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { test } from "vitest";
 import { PiTui } from "./harness";
 
 test("reads and searches real process output through the logs UI", async () => {
@@ -25,8 +25,11 @@ test("reads and searches real process output through the logs UI", async () => {
     tui.sandbox.addScript("combo-output.sh");
     await tui.waitFor("log process started");
     tui.input("/ps:logs\r");
-    await tui.waitFor("stdout: message 0");
-    expect(tui.screen()).toContain("stderr: warning 0");
+    await tui.waitFor(
+      (screen) =>
+        screen.includes("stdout: message 0") &&
+        screen.includes("stderr: warning 0"),
+    );
     tui.input("ss");
     await tui.waitFor(
       (screen) =>

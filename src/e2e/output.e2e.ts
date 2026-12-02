@@ -114,7 +114,7 @@ test("keeps the event loop responsive during high-volume stderr", async ({
     await waitForEnd(manager, info.id);
     const output = manager.getFullOutput(info.id);
     assert(output, "full output should exist when the process ends");
-    expect(output.stderr).toBe("error one\nerror two\n".repeat(40 * 4096));
+    expect(output.stderr).toBe("error one\nerror two\n".repeat(160 * 4096));
   } finally {
     clearInterval(heartbeat);
   }

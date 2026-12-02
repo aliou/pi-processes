@@ -784,10 +784,16 @@ describe("kill", () => {
       return true;
     };
 
+    const events = collectEvents(manager);
     const resultPromise = manager.kill(info.id);
+    expect(events).toEqual([{ type: "processes_changed", reason: "updated" }]);
     await vi.advanceTimersByTimeAsync(3000);
     const result = await resultPromise;
 
+    expect(events).toEqual([
+      { type: "processes_changed", reason: "updated" },
+      { type: "processes_changed", reason: "updated" },
+    ]);
     expect(result).toEqual({
       ok: false,
       reason: "timeout",

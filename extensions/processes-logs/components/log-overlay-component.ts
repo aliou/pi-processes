@@ -422,7 +422,7 @@ export class LogOverlayComponent implements Component {
     if (
       this.opts.config.follow.autoHideOnFinish &&
       this.hasSeenRunningProcess &&
-      this.processes.every((process) => process.status !== "running")
+      this.processes.every((process) => !LIVE_STATUSES.has(process.status))
     ) {
       this.close();
       return;

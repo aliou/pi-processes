@@ -138,9 +138,11 @@ is unchanged.
 | otherwise                                   | `failure` |
 
 `terminate_timeout` never reaches `process_ended`: `ProcessManager.kill` sets
-`endTime` and transitions to `terminate_timeout` without emitting, and the
-`close` handler bails on the `endTime` guard. The timeout is carried by the
-tool result (`KillResult.reason: "timeout"`) instead.
+`endTime` and transitions to `terminate_timeout`; the `close` handler bails on
+the `endTime` guard. Both transitions (`terminating`, `terminate_timeout`)
+do emit a coarse `processes_changed` event, so external subscribers see the
+state change; the timeout detail itself is carried by the tool result
+(`KillResult.reason: "timeout"`) instead.
 
 ### Attention resolution
 
@@ -299,12 +301,16 @@ the recorded exit status.
 manager.kill SIGTERM grace period expires, process still alive
   ProcessRuntimeController.kill                     src/manager/process-runtime-controller.ts
     endReason = "kill_timeout"; endTime = Date.now()
-    transition(managed, "terminate_timeout")       (no process_ended emit — not exited/killed)
+    transition(managed, "terminate_timeout")       (no process_ended emit — not exited/killed; emits processes_changed)
       returns KillResult { ok: false, reason: "timeout" }
   child.on("close") later → finishLogs(managed), no second process_ended
 ```
 
 No notification. The timeout is reported through the tool/command result only.
+The `terminating` and `terminate_timeout` transitions emit a coarse
+`processes_changed` event (no `process_ended`, which stays reserved for final
+states), so `processes:changed` subscribers observe the state changes without
+polling.
 
 ## Log-watch notifications
 

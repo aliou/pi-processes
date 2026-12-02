@@ -44,14 +44,14 @@ function makeProcess(overrides: Partial<ProcessInfo> = {}): ProcessInfo {
  * Minimal config surface exercised by the overlay. The remaining fields are
  * not read by LogOverlayComponent at runtime, so an `as never` cast is safe.
  */
-function makeConfig() {
+function makeConfig(autoHideOnFinish = false) {
   return {
     output: {
       defaultTailLines: 100,
       maxOutputLines: 2000,
       maxOutputBytes: 4 * 1024 * 1024,
     },
-    follow: { enabledByDefault: true, autoHideOnFinish: false },
+    follow: { enabledByDefault: true, autoHideOnFinish },
     processList: { maxPreviewLines: 24, maxVisibleProcesses: 12 },
   } as never;
 }
@@ -288,6 +288,41 @@ describe("LogOverlayComponent page scrolling", () => {
 // --- "?" shortcuts overlay ---
 
 /** Width wide enough for the stacked keybinds panel to render untruncated. */
+
+describe("LogOverlayComponent auto-hide", () => {
+  it("stays open throughout termination and closes after the process exits", () => {
+    const process = makeProcess();
+    const events = makeEvents([process], {});
+    const changedListeners: Array<(payload: never) => void> = [];
+    events.on = vi.fn((channel: string, listener: (payload: never) => void) => {
+      if (channel === CHANNELS.CHANGED) changedListeners.push(listener);
+      return () => {};
+    });
+    const onClose = vi.fn();
+    new LogOverlayComponent({
+      events: events as never,
+      tui: {
+        requestRender: () => {},
+        terminal: { rows: 40, columns: 120 },
+      } as unknown as TUI,
+      theme,
+      config: makeConfig(true),
+      onClose,
+    });
+
+    process.status = "terminating";
+    for (const listener of changedListeners) listener(undefined as never);
+    expect(onClose).not.toHaveBeenCalled();
+
+    process.status = "terminate_timeout";
+    for (const listener of changedListeners) listener(undefined as never);
+    expect(onClose).not.toHaveBeenCalled();
+
+    process.status = "exited";
+    for (const listener of changedListeners) listener(undefined as never);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
 
 describe("LogOverlayComponent shortcuts overlay", () => {
   function makeOverlayWithTui() {

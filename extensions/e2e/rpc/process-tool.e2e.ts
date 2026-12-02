@@ -19,6 +19,7 @@ test("runs the process tool lifecycle through real Pi RPC", async () => {
     },
     { toolCalls: [processCall({ action: "list" })] },
     {
+      waitForProcessEnd: true,
       toolCalls: [
         processCall({ action: "output", id: "$processId", tailLines: 20 }),
       ],

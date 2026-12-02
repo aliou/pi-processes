@@ -7,7 +7,10 @@ const notify = {
   logMatches: [{ pattern: "ready", on: "context" }],
 };
 
-function startResponses(command: string): ScriptedResponse[] {
+function startResponses(
+  command: string,
+  waitForProcessEnd: boolean,
+): ScriptedResponse[] {
   return [
     {
       toolCalls: [
@@ -22,7 +25,7 @@ function startResponses(command: string): ScriptedResponse[] {
         },
       ],
     },
-    { text: "started" },
+    { text: "started", waitForProcessEnd },
   ];
 }
 
@@ -40,7 +43,7 @@ function logMatchCount(messages: string): number {
 test("matches early output from a running process exactly once through RPC", async () => {
   const rpc = await startRpc(
     "early-running",
-    startResponses("printf 'ready\\n'; sleep 60"),
+    startResponses("printf 'ready\\n'; sleep 60", false),
   );
   try {
     await rpc.client.promptAndWait("start the process");
@@ -58,7 +61,7 @@ test("matches early output from a running process exactly once through RPC", asy
 test("matches early output before an immediate clean exit exactly once through RPC", async () => {
   const rpc = await startRpc(
     "early-success",
-    startResponses("printf 'ready\\n'"),
+    startResponses("printf 'ready\\n'", true),
   );
   try {
     await rpc.client.promptAndWait("start the process");
@@ -76,7 +79,7 @@ test("matches early output before an immediate clean exit exactly once through R
 test("matches early output before an immediate failure exactly once through RPC", async () => {
   const rpc = await startRpc(
     "early-failure",
-    startResponses("printf 'ready\\n'; exit 7"),
+    startResponses("printf 'ready\\n'; exit 7", true),
   );
   try {
     await rpc.client.promptAndWait("start the process");

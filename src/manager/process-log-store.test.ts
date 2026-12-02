@@ -43,6 +43,7 @@ describe("ProcessLogStore", () => {
     const paths = store.createLogs("proc_1");
 
     store.appendStdout(paths.stdoutFile, Buffer.from("hello\n"));
+    store.flush();
 
     const content = fs.readFileSync(paths.stdoutFile, "utf-8");
     expect(content).toBe("hello\n");
@@ -53,6 +54,7 @@ describe("ProcessLogStore", () => {
     const paths = store.createLogs("proc_1");
 
     store.appendStderr(paths.stderrFile, Buffer.from("error\n"));
+    store.flush();
 
     const content = fs.readFileSync(paths.stderrFile, "utf-8");
     expect(content).toBe("error\n");
@@ -64,6 +66,7 @@ describe("ProcessLogStore", () => {
 
     store.appendCombinedLine(paths.combinedFile, "stdout", "out line");
     store.appendCombinedLine(paths.combinedFile, "stderr", "err line");
+    store.flush();
 
     const content = fs.readFileSync(paths.combinedFile, "utf-8");
     expect(content).toBe("1:out line\n2:err line\n");
@@ -87,11 +90,37 @@ describe("ProcessLogStore", () => {
     expect(vi.mocked(appendFileSync).mock.calls.length).toBeLessThan(100);
   });
 
+  it("reads include appends queued in the same turn", () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+
+    store.appendStdout(paths.stdoutFile, Buffer.from("out one\nout two\n"));
+    store.appendStderr(paths.stderrFile, Buffer.from("err\n"));
+    store.appendCombinedLine(paths.combinedFile, "stdout", "out one");
+
+    expect(store.readTailLines(paths.stdoutFile, 1)).toEqual(["out two"]);
+    expect(store.readFullFile(paths.stderrFile)).toBe("err\n");
+    expect(store.getCombinedOutput(paths.combinedFile, 10)).toEqual([
+      { type: "stdout", text: "out one" },
+    ]);
+    expect(store.getFileSize(paths)).toEqual({ stdout: 16, stderr: 4 });
+  });
+
+  it("writes queued appends immediately once a file reaches 1 MiB", () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+
+    store.appendStdout(paths.stdoutFile, Buffer.alloc(1024 * 1024, "x"));
+
+    expect(fs.statSync(paths.stdoutFile).size).toBe(1024 * 1024);
+  });
+
   it("appends error lines", () => {
     using store = new ProcessLogStore("/tmp/test-logs");
     const paths = store.createLogs("proc_1");
 
     store.appendErrorLine(paths.stderrFile, "Spawn error: missing pid");
+    store.flush();
 
     const content = fs.readFileSync(paths.stderrFile, "utf-8");
     expect(content).toBe("Spawn error: missing pid\n");
@@ -321,6 +350,31 @@ describe("ProcessLogStore", () => {
     expect(fs.existsSync(paths.combinedFile)).toBe(false);
   });
 
+  it("removeLogs discards queued appends without recreating files", async () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+
+    store.appendStdout(paths.stdoutFile, Buffer.from("late\n"));
+    store.appendCombinedLine(paths.combinedFile, "stdout", "late");
+    store.removeLogs(paths);
+    store.flush();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(fs.existsSync(paths.stdoutFile)).toBe(false);
+    expect(fs.existsSync(paths.combinedFile)).toBe(false);
+  });
+
+  it("cleanup cancels queued appends", async () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    const paths = store.createLogs("proc_1");
+
+    store.appendStdout(paths.stdoutFile, Buffer.from("late\n"));
+    store.cleanup();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(fs.existsSync("/tmp/test-logs")).toBe(false);
+  });
+
   it("cleanup removes log directory", () => {
     using store = new ProcessLogStore("/tmp/test-logs");
     store.createLogs("proc_1");
@@ -433,6 +487,23 @@ describe("ProcessLogStore", () => {
       const content = fs.readFileSync(paths.stdoutFile, "utf-8") as string;
       expect(content.startsWith("[log truncated at 64 MB")).toBe(true);
       expect(content.endsWith("x".repeat(8000))).toBe(true);
+    });
+
+    it("restarts from the marker when the cap is hit with appends queued", () => {
+      using store = new ProcessLogStore("/tmp/test-logs", {
+        maxFileBytes: 4096,
+      });
+      const paths = store.createLogs("proc_1");
+      store.appendStdout(paths.stdoutFile, Buffer.from("a".repeat(2000)));
+      store.flush();
+
+      store.appendStdout(paths.stdoutFile, Buffer.from("b".repeat(2000)));
+      store.appendStdout(paths.stdoutFile, Buffer.from("c".repeat(200)));
+      store.flush();
+
+      expect(fs.readFileSync(paths.stdoutFile, "utf-8")).toBe(
+        `[log truncated at 64 MB — earlier output discarded]\n${"c".repeat(200)}`,
+      );
     });
 
     it("seeds the counter from pre-existing file content", () => {

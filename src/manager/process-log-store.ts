@@ -26,6 +26,13 @@ const STDERR_TRUNCATION_MARKER =
   "[log truncated at 64 MB — earlier output discarded]\n";
 const COMBINED_TRUNCATION_MARKER =
   "2:[log truncated at 64 MB — earlier output discarded]\n";
+const MAX_PENDING_WRITE_BYTES = 1024 * 1024;
+
+interface PendingWrite {
+  chunks: Array<string | Buffer>;
+  bytes: number;
+  truncate: boolean;
+}
 
 /**
  * Stores process log files on disk and enforces a per-file size cap.
@@ -40,12 +47,20 @@ const COMBINED_TRUNCATION_MARKER =
  * from a marker line, so `stdout.log`, `stderr.log`, and `combined.log` can
  * hold different windows of history after a breach. `combined.log` is what
  * the UI reads; the per-stream files are what the agent greps.
+ *
+ * Appends are queued in memory and written with one synchronous append per
+ * file per event-loop turn, or as soon as a file has
+ * {@link MAX_PENDING_WRITE_BYTES} queued. Reads through the store, `flush()`,
+ * and `removeLogs()` settle the queue first, so store reads always include
+ * every accepted append. Direct file readers can lag by at most one turn.
  */
 export class ProcessLogStore {
   private logDir: string | null = null;
   private readonly explicitLogDir: string | undefined;
   private readonly maxFileBytes: number;
   private readonly fileBytes = new Map<string, number>();
+  private readonly pendingWrites = new Map<string, PendingWrite>();
+  private scheduledFlush: NodeJS.Immediate | null = null;
 
   constructor(logDir?: string, options?: { maxFileBytes?: number }) {
     this.explicitLogDir = logDir;
@@ -115,6 +130,7 @@ export class ProcessLogStore {
 
   readTailLines(filePath: string, lines: number): string[] {
     if (lines <= 0) return [];
+    this.flushFile(filePath);
 
     let fd: number | undefined;
     try {
@@ -196,6 +212,7 @@ export class ProcessLogStore {
   }
 
   readFullFile(filePath: string): string {
+    this.flushFile(filePath);
     try {
       const size = statSync(filePath).size;
       if (size > MAX_FULL_FILE_BYTES) {
@@ -230,6 +247,8 @@ export class ProcessLogStore {
   }
 
   getFileSize(paths: ProcessLogPaths): { stdout: number; stderr: number } {
+    this.flushFile(paths.stdoutFile);
+    this.flushFile(paths.stderrFile);
     try {
       return {
         stdout: statSync(paths.stdoutFile).size,
@@ -240,7 +259,17 @@ export class ProcessLogStore {
     }
   }
 
+  flush(): void {
+    this.cancelScheduledFlush();
+    for (const file of [...this.pendingWrites.keys()]) {
+      this.flushFile(file);
+    }
+  }
+
   removeLogs(paths: ProcessLogPaths): void {
+    this.pendingWrites.delete(paths.stdoutFile);
+    this.pendingWrites.delete(paths.stderrFile);
+    this.pendingWrites.delete(paths.combinedFile);
     try {
       rmSync(paths.stdoutFile, { force: true });
       rmSync(paths.stderrFile, { force: true });
@@ -251,6 +280,8 @@ export class ProcessLogStore {
   }
 
   cleanup(): void {
+    this.cancelScheduledFlush();
+    this.pendingWrites.clear();
     if (!this.logDir) return;
     try {
       rmSync(this.logDir, { recursive: true, force: true });
@@ -266,30 +297,90 @@ export class ProcessLogStore {
   }
 
   /**
-   * Append `data` to `file`, enforcing the per-file size cap. When the cap
-   * would be exceeded, the file is truncated to zero and restarted with
-   * `marker`, then `data` is written. Returns silently on any fs error,
-   * matching the existing best-effort append behavior. Each file is capped
-   * independently, so the per-stream and combined files can hold different
-   * windows of history after a breach.
+   * Queue `data` for `file`, enforcing the per-file size cap. When the cap
+   * would be exceeded, queued data for the file is discarded and the file is
+   * marked for truncation, restarting from `marker` followed by `data`. Each
+   * file is capped independently, so the per-stream and combined files can
+   * hold different windows of history after a breach.
    */
   private appendCapped(
     file: string,
     data: string | Buffer,
     marker: string,
   ): void {
+    const size = Buffer.byteLength(data);
+    const current = this.fileBytes.get(file) ?? 0;
+    const pending = this.pendingWriteFor(file);
+    if (current + size > this.maxFileBytes) {
+      pending.chunks = [marker];
+      pending.bytes = Buffer.byteLength(marker);
+      pending.truncate = true;
+      this.fileBytes.set(file, pending.bytes);
+    }
+    this.pushChunk(pending, data);
+    pending.bytes += size;
+    this.fileBytes.set(file, (this.fileBytes.get(file) ?? 0) + size);
+
+    if (pending.bytes >= MAX_PENDING_WRITE_BYTES) {
+      this.flushFile(file);
+      return;
+    }
+    this.scheduleFlush();
+  }
+
+  private pendingWriteFor(file: string): PendingWrite {
+    const existing = this.pendingWrites.get(file);
+    if (existing) return existing;
+    const created: PendingWrite = { chunks: [], bytes: 0, truncate: false };
+    this.pendingWrites.set(file, created);
+    return created;
+  }
+
+  private pushChunk(pending: PendingWrite, data: string | Buffer): void {
+    const last = pending.chunks.length - 1;
+    const previous = pending.chunks[last];
+    if (typeof data === "string" && typeof previous === "string") {
+      pending.chunks[last] = previous + data;
+      return;
+    }
+    pending.chunks.push(data);
+  }
+
+  private scheduleFlush(): void {
+    if (this.scheduledFlush) return;
+    this.scheduledFlush = setImmediate(() => {
+      this.scheduledFlush = null;
+      this.flush();
+    });
+  }
+
+  private cancelScheduledFlush(): void {
+    if (!this.scheduledFlush) return;
+    clearImmediate(this.scheduledFlush);
+    this.scheduledFlush = null;
+  }
+
+  /**
+   * Write queued data for `file` with a single append. Returns silently on
+   * any fs error, matching the best-effort logging behavior; the failed
+   * batch is dropped rather than retried.
+   */
+  private flushFile(file: string): void {
+    const pending = this.pendingWrites.get(file);
+    if (!pending) return;
+    this.pendingWrites.delete(file);
     try {
-      const size = Buffer.byteLength(data as never);
-      const current = this.fileBytes.get(file) ?? 0;
-      if (current + size > this.maxFileBytes) {
-        truncateSync(file, 0);
-        appendFileSync(file, marker);
-        this.fileBytes.set(file, Buffer.byteLength(marker));
-      }
-      appendFileSync(file, data);
-      this.fileBytes.set(file, (this.fileBytes.get(file) ?? 0) + size);
+      if (pending.truncate) truncateSync(file, 0);
+      appendFileSync(
+        file,
+        Buffer.concat(
+          pending.chunks.map((chunk) =>
+            typeof chunk === "string" ? Buffer.from(chunk) : chunk,
+          ),
+        ),
+      );
     } catch (_error) {
-      void _error; // Intentionally ignored
+      void _error;
     }
   }
 

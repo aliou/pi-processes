@@ -47,6 +47,7 @@ export class ProcessOutput {
 
   flush(record: ManagedProcessRecord): void {
     this.flushPendingLines(record);
+    this.logStore.flush();
     this.trimEventBuffer(record);
 
     const timeout = this.pendingOutputEmit.get(record.id);
@@ -245,10 +246,10 @@ export class ProcessOutput {
     }
 
     const totalLength = pendingEnd + segmentEnd;
-    if (totalLength <= MAX_PENDING_LINE_BYTES) {
     if (pendingEnd === 0 && totalLength <= MAX_PENDING_LINE_BYTES) {
       return segment.toString("utf-8", 0, segmentEnd);
     }
+    if (totalLength <= MAX_PENDING_LINE_BYTES) {
       return Buffer.concat(
         [pending.subarray(0, pendingEnd), segment.subarray(0, segmentEnd)],
         totalLength,

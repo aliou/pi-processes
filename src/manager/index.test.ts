@@ -455,6 +455,11 @@ describe("lifecycle events", () => {
         errorMessage: "Spawn error: missing pid",
       }),
     );
+    const files = manager.getLogFiles(info.id);
+    assert(files, "log files should exist");
+    expect(fs.readFileSync(files.stderrFile, "utf-8")).toBe(
+      "Spawn error: missing pid\n",
+    );
   });
 
   it("handles async spawn errors on null-pid starts without crashing", async () => {
@@ -1002,6 +1007,27 @@ describe("output retrieval", () => {
     const output = manager.getOutput(info.id);
     assert(output, "output should exist");
     expect(output.stdout).toContain("hello");
+  });
+
+  it("writes log files before process_ended", async () => {
+    using manager = new ProcessManager();
+    const contentsAtEnd = new Promise<string[]>((resolve) => {
+      manager.onEvent((event) => {
+        if (event.type !== "process_ended") return;
+        const files = manager.getLogFiles(event.info.id);
+        assert(files, "log files should exist");
+        resolve(
+          [files.stdoutFile, files.stderrFile, files.combinedFile].map((file) =>
+            String(fs.readFileSync(file, "utf-8")),
+          ),
+        );
+      });
+    });
+
+    await manager.start("test", "bash -c 'echo out; echo err >&2'", "/tmp");
+
+    const contents = await contentsAtEnd;
+    expect(contents).toEqual(["out\n", "err\n", "1:out\n2:err\n"]);
   });
 
   it("getOutput returns null for unknown id", async () => {

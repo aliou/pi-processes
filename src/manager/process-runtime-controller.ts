@@ -148,6 +148,7 @@ export class ProcessRuntimeController {
       // so attach a handler that finalizes the record with the real
       // reason when it arrives.
       this.logs.appendErrorLine(managed.stderrFile, "Spawn error: missing pid");
+      this.logs.flush();
       managed.exitCode = -1;
       managed.success = false;
       managed.endReason = "missing_pid";

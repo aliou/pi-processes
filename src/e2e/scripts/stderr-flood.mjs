@@ -1,5 +1,5 @@
 const chunk = Buffer.from("error one\nerror two\n".repeat(4096));
 
-for (let index = 0; index < 40; index++) {
+for (let index = 0; index < 120; index++) {
   process.stderr.write(chunk);
 }

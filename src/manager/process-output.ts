@@ -244,6 +244,9 @@ export class ProcessOutput {
 
     const totalLength = pendingEnd + segmentEnd;
     if (totalLength <= MAX_PENDING_LINE_BYTES) {
+      if (pendingEnd === 0) {
+        return segment.subarray(0, segmentEnd).toString("utf-8");
+      }
       return Buffer.concat(
         [pending.subarray(0, pendingEnd), segment.subarray(0, segmentEnd)],
         totalLength,

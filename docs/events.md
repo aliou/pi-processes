@@ -74,6 +74,8 @@ process start | processes:command:start | processes:command:adopt
       → processes:notification { kind: "log_match" } for each match
 
   → child closes naturally, from an external signal, or after process stop
+    → final partial lines are appended to the combined log
+    → queued per-stream and combined log writes finish
     → process_ended { info: final status, exitCode, endReason, signal }
       → processes:ended info
       → processes:changed { reason: "ended" }

@@ -467,8 +467,6 @@ describe("lifecycle events", () => {
 
     const ended = events.filter((e) => e.type === "process_ended");
     expect(ended).toHaveLength(1);
-    // The record is transitioned to exited synchronously; the async error
-    // handler then enriches it in place with the real reason.
     const updated = manager.get(info.id);
     expect(updated).toEqual(
       expect.objectContaining({
@@ -478,6 +476,9 @@ describe("lifecycle events", () => {
         endReason: "spawn_error",
         errorMessage: "spawn /bin/bash ENOENT",
       }),
+    );
+    expect(manager.getFullOutput(info.id)?.stderr).toContain(
+      "Process error: spawn /bin/bash ENOENT",
     );
   });
 
@@ -1232,7 +1233,7 @@ describe("adopt", () => {
     expect(ended.success).toBe(true);
   });
 
-  it("finalizes immediately when close fired before adoption", async () => {
+  it("finalizes when close fired before adoption", async () => {
     using manager = new ProcessManager();
     const child = makeAdoptableChild();
     child.finish(0);
@@ -1242,6 +1243,7 @@ describe("adopt", () => {
     child.stderr.destroy();
 
     const info = manager.adopt("bg", "true", "/tmp", asChildProcess(child));
+    await waitForEnd(manager, info.id);
 
     const ended = manager.get(info.id);
     assert(ended, "process should exist");
@@ -1269,9 +1271,10 @@ describe("adopt", () => {
     child.pid = undefined;
 
     const info = manager.adopt("bg", "true", "/tmp", asChildProcess(child));
+    await waitForEnd(manager, info.id);
 
-    expect(info.status).toBe("exited");
-    expect(info.endReason).toBe("missing_pid");
-    expect(info.success).toBe(false);
+    expect(manager.get(info.id)?.status).toBe("exited");
+    expect(manager.get(info.id)?.endReason).toBe("missing_pid");
+    expect(manager.get(info.id)?.success).toBe(false);
   });
 });

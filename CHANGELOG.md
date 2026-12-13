@@ -1,5 +1,11 @@
 # @aliou/pi-processes
 
+## 0.14.1
+
+### Patch Changes
+
+- 09b2d54: Stopping a process also stops commands that moved to their own process group, such as `timeout 60 <cmd>`, instead of leaving them running.
+
 ## 0.14.0
 
 ### Minor Changes

@@ -101,7 +101,8 @@ export class ProcessLogStore {
         ),
       );
     } catch (error) {
-      this.discardWriters(paths);
+      // Opening a later file failed: remove the files opened before it too.
+      this.removeLogs(paths);
       throw error;
     }
 

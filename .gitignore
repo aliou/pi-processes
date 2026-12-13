@@ -40,6 +40,9 @@ result-*
 # Pi
 .pi/
 
+# Compiled e2e fixture binaries (scripts/build-e2e-fixtures.sh)
+.cache/e2e-fixtures/
+
 # Vendored pi-evals harness (see .agents/skills/sync-pi-evals) and eval run artifacts
 tests/evals/vendor/
 .eval/

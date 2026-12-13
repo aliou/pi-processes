@@ -3,19 +3,20 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { type Static, Type } from "typebox";
-import { Value } from "typebox/value";
+import { arr, compile, obj, type Static, str } from "@earendil-works/pi-schema";
 
 import { MESSAGE_TYPE_PROCESSES_STOPPED } from "../constants";
 
-const StoppedProcessSchema = Type.Object({
-  name: Type.String(),
-  command: Type.String(),
+const StoppedProcessSchema = obj({
+  name: str(),
+  command: str(),
 });
 
-const ProcessesStoppedDataSchema = Type.Object({
-  processes: Type.Array(StoppedProcessSchema),
+const ProcessesStoppedDataSchema = obj({
+  processes: arr(StoppedProcessSchema),
 });
+
+const stoppedDataValidator = compile(ProcessesStoppedDataSchema);
 
 export type StoppedProcessRecord = Static<typeof StoppedProcessSchema>;
 
@@ -58,7 +59,7 @@ function summary(count: number): string {
 }
 
 function parseStoppedProcesses(data: unknown): ProcessesStoppedDetails {
-  if (Value.Check(ProcessesStoppedDataSchema, data)) {
+  if (stoppedDataValidator.check(data)) {
     return data;
   }
   return { processes: [] };

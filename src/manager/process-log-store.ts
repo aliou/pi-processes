@@ -101,7 +101,7 @@ export class ProcessLogStore {
         ),
       );
     } catch (error) {
-      this.discardWriters(paths);
+      this.removeLogs(paths);
       throw error;
     }
 

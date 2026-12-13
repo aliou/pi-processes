@@ -108,7 +108,10 @@ process start | processes:command:start | processes:command:adopt
 A clean exit after an intentional SIGTERM follows the ordinary `process_ended`
 path with `status: "exited"` and `endReason: "exit"`; it is not reclassified
 as `killed`. If the child closes but its process group survives, the stop waits
-for the grace period and follows the timeout path instead.
+for the grace period and follows the timeout path instead. Stop also signals
+the process groups led by the job's descendants, so a wrapper that moves into
+its own group (`timeout` calls setpgid) does not outlive it; liveness still
+tracks only the job's own group.
 
 ## Core Broadcasts
 

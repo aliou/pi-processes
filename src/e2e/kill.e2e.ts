@@ -1,3 +1,5 @@
+// biome-ignore lint/plugin/@aliou/biome-plugins/pi-no-node-exec: the test reads the real process table
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
 import { assert, expect, vi } from "vitest";
@@ -39,6 +41,28 @@ test("reports one clean exit when a process handles SIGTERM", async ({
     ),
   ).toHaveLength(1);
   expect(elapsed).toBeLessThan(2000);
+});
+
+test("stop also ends a command that moved to its own process group", async ({
+  cwd,
+}) => {
+  using manager = new ProcessManager();
+  const seconds = `59.${process.pid}`;
+  const running = () =>
+    execFileSync("ps", ["-A", "-o", "command="], { encoding: "utf8" })
+      .split("\n")
+      .some((line) => line.trim() === `sleep ${seconds}`);
+  const info = await manager.start(
+    "timeout-wrapped",
+    `timeout 60 sleep ${seconds}; echo done`,
+    cwd,
+  );
+  await vi.waitFor(() => expect(running()).toBe(true));
+
+  const result = await manager.kill(info.id);
+
+  expect(result.ok).toBe(true);
+  await vi.waitFor(() => expect(running()).toBe(false));
 });
 
 test("kills a real running process and clears finished logs", async ({

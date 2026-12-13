@@ -1,11 +1,22 @@
-// biome-ignore lint/plugin/@aliou/biome-plugins/pi-no-node-exec: the test reads the real process table
+// biome-ignore lint/plugin/@aliou/biome-plugins/pi-no-node-exec: the timeout test reads the real process table
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { assert, expect, vi } from "vitest";
 import { ProcessManager } from "../manager";
 import { test } from "./fixtures";
 import { collectEvents } from "./utils";
+
+const escapeGroupBinary = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  ".cache",
+  "e2e-fixtures",
+  "escape-group",
+);
 
 test("reports one clean exit when a process handles SIGTERM", async ({
   cwd,
@@ -64,6 +75,44 @@ test("stop also ends a command that moved to its own process group", async ({
   expect(result.ok).toBe(true);
   await vi.waitFor(() => expect(running()).toBe(false));
 });
+
+test.skipIf(!existsSync(escapeGroupBinary))(
+  "stop also ends a command that escapes with its own process group",
+  async ({ cwd }) => {
+    using manager = new ProcessManager();
+    copyFileSync(escapeGroupBinary, join(cwd, "escape-group"));
+
+    const info = await manager.start("escape-group", "./escape-group", cwd);
+
+    const readPid = (name: string) =>
+      Number(readFileSync(join(cwd, name), "utf8").trim());
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await vi.waitFor(
+      () => {
+        expect(existsSync(join(cwd, "escape-leader"))).toBe(true);
+        expect(existsSync(join(cwd, "escape-child"))).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+    const pids = [readPid("escape-leader"), readPid("escape-child")];
+    expect(pids.every(alive)).toBe(true);
+
+    const result = await manager.kill(info.id);
+
+    expect(result.ok).toBe(true);
+    await vi.waitFor(
+      () => expect(pids.every((pid) => !alive(pid))).toBe(true),
+      { timeout: 5000 },
+    );
+  },
+);
 
 test("kills a real running process and clears finished logs", async ({
   cwd,

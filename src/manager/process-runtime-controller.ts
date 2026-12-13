@@ -11,7 +11,7 @@ import { isProcessGroupAlive, killProcessGroup } from "../utils";
 import { clampToTail } from "../utils/buffer";
 import { spawnCommand } from "../utils/command-executor";
 import { formatSignalInfo } from "../utils/signals";
-import type { ManagedProcessRecord } from "./internal-types";
+import type { ManagedProcessRecord, ProcessLogPaths } from "./internal-types";
 import { formatProcess } from "./internal-types";
 import {
   FINISHED_RECORD_GRACE_MS,
@@ -64,13 +64,17 @@ export class ProcessRuntimeController {
     cwd: string,
     env?: NodeJS.ProcessEnv,
   ): ManagedProcessRecord {
-    const child = spawnCommand(
-      command,
-      cwd,
-      this.getConfiguredShellPath(),
-      env,
-    );
-    return this.register(name, command, cwd, child, {});
+    // Logs first: if they cannot be created, no child runs untracked.
+    const id = this.registry.nextId();
+    const paths = this.logs.createLogs(id);
+    let child: ChildProcess;
+    try {
+      child = spawnCommand(command, cwd, this.getConfiguredShellPath(), env);
+    } catch (error) {
+      this.logs.removeLogs(paths);
+      throw error;
+    }
+    return this.register(name, command, cwd, child, {}, { id, paths });
   }
 
   /**
@@ -104,9 +108,10 @@ export class ProcessRuntimeController {
     cwd: string,
     child: ChildProcess,
     opts: AdoptProcessOptions,
+    reserved?: { id: string; paths: ProcessLogPaths },
   ): ManagedProcessRecord {
-    const id = this.registry.nextId();
-    const logPaths = this.logs.createLogs(id);
+    const id = reserved?.id ?? this.registry.nextId();
+    const logPaths = reserved?.paths ?? this.logs.createLogs(id);
 
     // Spawned commands run in detached process groups so TERM/KILL can target
     // the whole tree. `unref()` keeps the manager's Node process from staying

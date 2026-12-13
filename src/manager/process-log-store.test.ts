@@ -27,6 +27,15 @@ describe("ProcessLogStore", () => {
     expect(first.getLogDir()).not.toEqual(second.getLogDir());
   });
 
+  it("removes the files it opened when a later log file cannot be opened", () => {
+    using store = new ProcessLogStore("/tmp/test-logs");
+    // A directory where the stderr log goes makes that open fail.
+    vol.mkdirSync("/tmp/test-logs/proc_1-stderr.log", { recursive: true });
+
+    expect(() => store.createLogs("proc_1")).toThrow();
+    expect(fs.existsSync("/tmp/test-logs/proc_1-stdout.log")).toBe(false);
+  });
+
   it("creates log files on createLogs", () => {
     using store = new ProcessLogStore("/tmp/test-logs");
     const paths = store.createLogs("proc_1");

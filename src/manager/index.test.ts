@@ -14,6 +14,7 @@ import {
 } from "vitest";
 import type { ManagerEvent, ProcessInfo } from "../types";
 import { LIVE_STATUSES } from "../types";
+import { spawnCommand } from "../utils/command-executor";
 import { ProcessManager } from ".";
 import {
   FINISHED_RECORD_GRACE_MS,
@@ -21,6 +22,7 @@ import {
   MAX_TAIL_READ_BYTES,
   START_EXIT_GRACE_MS,
 } from "./limits";
+import { ProcessLogStore } from "./process-log-store";
 
 const fakeProcesses = new Map<number, FakeChildProcess>();
 let nextPid = 10_000;
@@ -420,6 +422,23 @@ describe("lifecycle events", () => {
         }),
       );
     }
+  });
+
+  it("starts no child when its log files cannot be created", async () => {
+    using manager = new ProcessManager();
+    vi.mocked(spawnCommand).mockClear();
+    const createLogs = vi
+      .spyOn(ProcessLogStore.prototype, "createLogs")
+      .mockImplementationOnce(() => {
+        throw new Error("EMFILE: too many open files");
+      });
+
+    await expect(manager.start("test", "echo hi", "/tmp")).rejects.toThrow(
+      "EMFILE",
+    );
+    expect(spawnCommand).not.toHaveBeenCalled();
+    expect(manager.list()).toEqual([]);
+    createLogs.mockRestore();
   });
 
   it("records spawn errors", async () => {

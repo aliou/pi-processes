@@ -60,3 +60,33 @@ export function sendProcessNotificationMessage(
     { triggerTurn: false },
   );
 }
+
+const eventKey = (
+  message: { role: string; customType?: unknown; details?: unknown },
+  customType: string,
+) => {
+  if (message.role !== "custom" || message.customType !== customType)
+    return undefined;
+  const details = message.details as ProcessNotificationDetails | undefined;
+  return details && `${details.processId}:${details.kind}:${details.timestamp}`;
+};
+
+/**
+ * Keeps the legacy copy in the session for third-party readers but out of the
+ * model's context, so the model reads each event once. A legacy message with
+ * no current twin (sessions from before the rename) stays in context.
+ */
+export function registerLegacyNotificationContextFilter(
+  pi: ExtensionAPI,
+): void {
+  pi.on("context", (event) => {
+    const current = new Set(
+      event.messages.map((m) => eventKey(m, MESSAGE_TYPE_PROCESS_NOTIFICATION)),
+    );
+    const messages = event.messages.filter((m) => {
+      const key = eventKey(m, MESSAGE_TYPE_PROCESS_NOTIFICATION_LEGACY);
+      return key === undefined || !current.has(key);
+    });
+    if (messages.length !== event.messages.length) return { messages };
+  });
+}

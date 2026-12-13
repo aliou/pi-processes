@@ -15,6 +15,7 @@ import { registerCleanupHook } from "./hooks/cleanup";
 import { registerEventBridge } from "./hooks/event-bridge";
 import { registerStoppedNoticeHook } from "./hooks/stopped-notice";
 import { registerProcessMessageRenderers } from "./message-renderer";
+import { registerLegacyNotificationContextFilter } from "./notification-sender";
 import {
   createNotificationRegistry,
   createNotificationService,
@@ -80,6 +81,7 @@ export default async function processesExtension(
   registerStoppedNoticeHook(pi);
 
   registerProcessMessageRenderers(pi);
+  registerLegacyNotificationContextFilter(pi);
   registerProcessTool(pi, manager, notifications, getConfig().toolExposure);
   registerProcessSettings(pi);
   registerOverviewCommand(pi, { events: pi.events, registerOverlay });

@@ -1,8 +1,13 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import { createEventBus, type Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { ProcessInfo } from "../../../src/types";
-import { CHANNELS } from "../../shared/protocol";
+import {
+  CHANNELS,
+  type LogsSubscribePayload,
+  type LogsUnsubscribePayload,
+  type RequestListPayload,
+} from "../../shared/protocol";
 import type { ProcessLogLine } from "../logs-client";
 import { LogOverlayComponent } from "./log-overlay-component";
 
@@ -56,34 +61,21 @@ function makeConfig(autoHideOnFinish = false) {
   } as never;
 }
 
-/**
- * EventBus fake that handles the three synchronous request/reply channels the
- * overlay uses (REQUEST_LIST, LOGS_SUBSCRIBE) plus the fire-and-forget
- * LOGS_UNSUBSCRIBE. Initial lines are looked up per process id so each tab
- * shows its own output, and a fresh subscription for an already-seen process
- * would return the same initial tail again (this is what caches must avoid
- * re-applying).
- */
 function makeEvents(
   processes: ProcessInfo[],
-  initialLines: Record<string, ProcessLogLine[]>,
+  initialLines: Record<string, ProcessLogLine[] | null>,
 ) {
-  return {
-    on: vi.fn((_channel: string, _cb: (payload: never) => void) => () => {}),
-    emit: vi.fn((channel: string, payload: never) => {
-      const p = payload as { reply?: (v: unknown) => void; processId?: string };
-      if (channel === CHANNELS.REQUEST_LIST) {
-        p.reply?.(processes);
-        return;
-      }
-      if (channel === CHANNELS.LOGS_SUBSCRIBE) {
-        const lines = initialLines[p.processId ?? ""] ?? [];
-        p.reply?.({ ok: true, initialLines: lines });
-        return;
-      }
-      // LOGS_UNSUBSCRIBE and any other channels are fire-and-forget.
-    }),
-  };
+  const events = createEventBus();
+  events.on(CHANNELS.REQUEST_LIST, (payload) => {
+    (payload as RequestListPayload).reply(processes);
+  });
+  events.on(CHANNELS.LOGS_SUBSCRIBE, (payload) => {
+    const { processId, reply } = payload as LogsSubscribePayload;
+    const lines = initialLines[processId];
+    if (lines === null) reply({ ok: false, error: "Logs missing" });
+    else reply({ ok: true, initialLines: lines ?? [] });
+  });
+  return events;
 }
 
 function makeOverlay() {
@@ -99,14 +91,26 @@ function makeOverlay() {
     command: "pnpm test",
     status: "running",
   });
-  const initialLines: Record<string, ProcessLogLine[]> = {
+  const initialLines: Record<string, ProcessLogLine[] | null> = {
     // A single distinct line per process so we can detect duplication.
     proc_1: [{ type: "stdout", text: "proc-one-line" }],
     proc_2: [{ type: "stdout", text: "proc-two-line" }],
   };
-  const events = makeEvents([proc1, proc2], initialLines);
+  const processes = [proc1, proc2];
+  const events = makeEvents(processes, initialLines);
+  const subscriptions = new Map<string, string>();
+  const released: string[] = [];
+  events.on(CHANNELS.LOGS_SUBSCRIBE, (payload) => {
+    const { processId, subscriberId } = payload as LogsSubscribePayload;
+    if (initialLines[processId] !== null)
+      subscriptions.set(processId, subscriberId);
+  });
+  events.on(CHANNELS.LOGS_UNSUBSCRIBE, (payload) => {
+    released.push((payload as LogsUnsubscribePayload).subscriberId);
+  });
+  const requestRender = vi.fn();
   const tui = {
-    requestRender: () => {},
+    requestRender,
     terminal: { rows: 40, columns: 120 },
   } as unknown as TUI;
 
@@ -118,7 +122,16 @@ function makeOverlay() {
     onClose: () => {},
     initialProcessId: "proc_1",
   });
-  return { overlay, width: 120 };
+  return {
+    overlay,
+    width: 120,
+    events,
+    requestRender,
+    subscriptions,
+    released,
+    processes,
+    initialLines,
+  };
 }
 
 /**
@@ -130,6 +143,88 @@ function footer(overlay: LogOverlayComponent, width: number): string {
 }
 
 describe("LogOverlayComponent viewer cache", () => {
+  it("buffers repeated output on an inactive tab without rendering it", () => {
+    vi.useFakeTimers();
+    const { overlay, events, requestRender, subscriptions } = makeOverlay();
+    const chunk = {
+      processId: "proc_1",
+      subscriberId: subscriptions.get("proc_1"),
+      lines: [{ type: "stdout", text: "tick" }],
+    };
+    try {
+      overlay.handleInput(TAB);
+      requestRender.mockClear();
+      events.emit(CHANNELS.LOGS_CHUNK, chunk);
+      events.emit(CHANNELS.LOGS_CHUNK, chunk);
+      vi.runAllTimers();
+      expect(requestRender).not.toHaveBeenCalled();
+      expect(footer(overlay, 120)).not.toContain("tick");
+
+      overlay.handleInput(TAB);
+      expect(footer(overlay, 120).match(/proc-one-line|tick/g)).toEqual([
+        "proc-one-line",
+        "tick",
+        "tick",
+      ]);
+      events.emit(CHANNELS.LOGS_CHUNK, chunk);
+      expect(footer(overlay, 120).match(/tick/g)).toHaveLength(3);
+      overlay.handleInput(TAB);
+      overlay.dispose();
+      requestRender.mockClear();
+      vi.runAllTimers();
+      expect(requestRender).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases cached subscriptions on removal and close", () => {
+    const { overlay, events, processes, subscriptions, released } =
+      makeOverlay();
+    overlay.handleInput(TAB);
+    expect(released).toEqual([]);
+    processes.shift();
+    events.emit(CHANNELS.CHANGED, { reason: "cleared" });
+    expect(released).toEqual([subscriptions.get("proc_1")]);
+    overlay.handleInput("q");
+    overlay.dispose();
+    expect(released).toEqual([...subscriptions.values()]);
+  });
+
+  it("evicts the oldest subscription and ignores its late chunks on revisit", () => {
+    const { overlay, events, processes, subscriptions, released } =
+      makeOverlay();
+    const first = subscriptions.get("proc_1");
+    for (let i = 3; i <= 13; i++)
+      processes.push(makeProcess({ id: `proc_${i}` }));
+    events.emit(CHANNELS.CHANGED, {});
+    for (let i = 1; i < processes.length; i++) overlay.handleInput(TAB);
+    expect(released).toEqual([first]);
+    overlay.handleInput(TAB);
+    expect(subscriptions.get("proc_1")).not.toBe(first);
+    events.emit(CHANNELS.LOGS_CHUNK, {
+      processId: "proc_1",
+      subscriberId: first,
+      lines: [{ type: "stdout", text: "stale" }],
+    });
+    expect(footer(overlay, 120)).not.toContain("stale");
+    processes.length = 0;
+    events.emit(CHANNELS.CHANGED, { reason: "cleared" });
+    expect(released).toHaveLength(14);
+    expect(new Set(released).size).toBe(14);
+  });
+
+  it("retries a failed subscription without showing the previous viewer", () => {
+    const { overlay, initialLines, events } = makeOverlay();
+    initialLines.proc_2 = null;
+    overlay.handleInput(TAB);
+    expect(footer(overlay, 120)).toContain("Logs unavailable");
+    expect(footer(overlay, 120)).not.toContain("proc-one-line");
+    initialLines.proc_2 = [{ type: "stdout", text: "recovered" }];
+    events.emit(CHANNELS.CHANGED, {});
+    expect(footer(overlay, 120)).toContain("recovered");
+  });
+
   it("preserves follow state across a tab round-trip", () => {
     const { overlay, width } = makeOverlay();
 
@@ -293,11 +388,8 @@ describe("LogOverlayComponent auto-hide", () => {
   it("stays open throughout termination and closes after the process exits", () => {
     const process = makeProcess();
     const events = makeEvents([process], {});
-    const changedListeners: Array<(payload: never) => void> = [];
-    events.on = vi.fn((channel: string, listener: (payload: never) => void) => {
-      if (channel === CHANNELS.CHANGED) changedListeners.push(listener);
-      return () => {};
-    });
+    const unsubscribe = vi.fn();
+    events.on(CHANNELS.LOGS_UNSUBSCRIBE, unsubscribe);
     const onClose = vi.fn();
     new LogOverlayComponent({
       events: events as never,
@@ -311,16 +403,17 @@ describe("LogOverlayComponent auto-hide", () => {
     });
 
     process.status = "terminating";
-    for (const listener of changedListeners) listener(undefined as never);
+    events.emit(CHANNELS.CHANGED, {});
     expect(onClose).not.toHaveBeenCalled();
 
     process.status = "terminate_timeout";
-    for (const listener of changedListeners) listener(undefined as never);
+    events.emit(CHANNELS.CHANGED, {});
     expect(onClose).not.toHaveBeenCalled();
 
     process.status = "exited";
-    for (const listener of changedListeners) listener(undefined as never);
+    events.emit(CHANNELS.CHANGED, {});
     expect(onClose).toHaveBeenCalledOnce();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 });
 

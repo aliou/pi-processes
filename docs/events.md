@@ -240,6 +240,11 @@ listener replies.
 
 Push-based log tailing between the core extension and the logs extension.
 
+The `/ps:logs` overlay keeps a subscription for each cached viewer (up to 12).
+While another tab is selected, incoming lines still enter that viewer's
+bounded buffer. Only the visible viewer requests a redraw. The overlay
+unsubscribes when it evicts a viewer, removes a process, or closes.
+
 #### processes:logs:subscribe
 
 Subscribe to a process's log stream, with an optional initial tail. Replies
@@ -250,6 +255,8 @@ lines to the subscriber after the initial tail.
 
 Core emits, the logs extension listens. Carries the next batch of output
 lines for one subscriber, tagged with the subscriber and process ids.
+The overlay and dock share a single chunk listener per event bus, which
+routes each batch to the matching subscription.
 
 #### processes:logs:unsubscribe
 

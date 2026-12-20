@@ -357,6 +357,11 @@ export class ProcessRuntimeController {
       return { ok: true, info: formatProcess(managed) };
     }
 
+    if (managed.endTime !== null && managed.endReason === "exit") {
+      await this.finishLogs(managed);
+      return { ok: true, info: formatProcess(managed) };
+    }
+
     if (!managed.endTime) {
       managed.endTime = Date.now();
       managed.exitCode = null;

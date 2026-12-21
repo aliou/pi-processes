@@ -13,8 +13,10 @@ There are two layers:
    `CHANNELS.NOTIFICATION`.
 2. **Delivery listener** (`extensions/processes/handlers/notifications.ts`)
    subscribes to `CHANNELS.NOTIFICATION`, applies log-match rate limiting, and
-   converts each payload into a persisted Pi custom message via
-   `sendProcessNotificationMessage`.
+   converts each payload into one persisted `pi-processes:notification` custom
+   message via `sendProcessNotificationMessage`. The former
+   `ad-process:notification` type is no longer sent; its renderer remains only
+   for messages saved in older sessions.
 
 UI extensions (`processes-logs`, `processes-dock`) also observe
 `CHANNELS.NOTIFICATION` for display concerns (e.g. log-match highlighting) but

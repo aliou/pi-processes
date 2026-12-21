@@ -1,8 +1,7 @@
 export const MESSAGE_TYPE_PROCESS_NOTIFICATION = "pi-processes:notification";
 /**
- * @deprecated Legacy notification type kept so existing consumers keep
- * matching their messages; no longer relied on anywhere in this package and
- * dropped in a future release.
+ * Notification type persisted before 0.14.0. Never sent anymore; kept only so
+ * notifications in older sessions still render.
  */
 export const MESSAGE_TYPE_PROCESS_NOTIFICATION_LEGACY =
   "ad-process:notification";

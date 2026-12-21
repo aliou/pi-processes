@@ -28,14 +28,6 @@ function piWithSendMessage(sendMessage: ReturnType<typeof vi.fn>) {
   return { sendMessage, on: () => () => {} } as never;
 }
 
-function displayedCalls(sendMessage: ReturnType<typeof vi.fn>) {
-  return sendMessage.mock.calls.filter(
-    (call: unknown[]) =>
-      (call[0] as { customType: string }).customType ===
-      MESSAGE_TYPE_PROCESS_NOTIFICATION,
-  );
-}
-
 function piWithLifecycleHandlers(sendMessage: ReturnType<typeof vi.fn>) {
   const handlers = new Map<string, (event: never, ctx: never) => unknown>();
   const isIdle = vi.fn((): boolean => true);
@@ -67,8 +59,8 @@ describe("registerNotificationDelivery", () => {
 
     events.emit(CHANNELS.NOTIFICATION, makePayload({ attention: "turn" }));
 
-    expect(displayedCalls(sendMessage)).toHaveLength(1);
-    const [message, options] = displayedCalls(sendMessage)[0];
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const [message, options] = sendMessage.mock.calls[0];
     expect(message.customType).toBe(MESSAGE_TYPE_PROCESS_NOTIFICATION);
     expect(message.display).toBe(true);
     expect(message.details.attention).toBe("turn");
@@ -106,15 +98,15 @@ describe("registerNotificationDelivery", () => {
         makePayload({ kind: "log_match", attention: "turn" }),
       );
     }
-    expect(displayedCalls(sendMessage)).toHaveLength(20);
+    expect(sendMessage).toHaveBeenCalledTimes(20);
 
     events.emit(CHANNELS.NOTIFICATION, makePayload({ kind: "crash" }));
-    expect(displayedCalls(sendMessage)).toHaveLength(21);
-    expect(displayedCalls(sendMessage).at(-1)?.[0].details.kind).toBe("crash");
+    expect(sendMessage).toHaveBeenCalledTimes(21);
+    expect(sendMessage.mock.calls.at(-1)?.[0].details.kind).toBe("crash");
 
     vi.advanceTimersByTime(60_000);
-    expect(displayedCalls(sendMessage)).toHaveLength(22);
-    const [summary, options] = displayedCalls(sendMessage).at(-1) ?? [];
+    expect(sendMessage).toHaveBeenCalledTimes(22);
+    const [summary, options] = sendMessage.mock.calls.at(-1) ?? [];
     expect(summary.details).toEqual(
       expect.objectContaining({
         kind: "log_match_suppressed",
@@ -140,16 +132,16 @@ describe("registerNotificationDelivery", () => {
     expect(sendMessage).not.toHaveBeenCalled();
 
     fire("session_compact");
-    expect(displayedCalls(sendMessage)).toHaveLength(2);
-    const [firstMessage, firstOptions] = displayedCalls(sendMessage)[0];
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    const [firstMessage, firstOptions] = sendMessage.mock.calls[0];
     expect(firstMessage.details.attention).toBe("turn");
     expect(firstOptions).toEqual({ triggerTurn: true, deliverAs: "steer" });
-    const [secondMessage, secondOptions] = displayedCalls(sendMessage)[1];
+    const [secondMessage, secondOptions] = sendMessage.mock.calls[1];
     expect(secondMessage.details.attention).toBe("context");
     expect(secondOptions).toEqual({ triggerTurn: false });
 
     events.emit(CHANNELS.NOTIFICATION, makePayload({ attention: "turn" }));
-    expect(displayedCalls(sendMessage)).toHaveLength(3);
+    expect(sendMessage).toHaveBeenCalledTimes(3);
     dispose();
   });
 
@@ -163,14 +155,14 @@ describe("registerNotificationDelivery", () => {
     events.emit(CHANNELS.NOTIFICATION, makePayload({ attention: "turn" }));
 
     fire("session_compact_failed");
-    expect(displayedCalls(sendMessage)).toHaveLength(1);
-    const [, options] = displayedCalls(sendMessage)[0];
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const [, options] = sendMessage.mock.calls[0];
     expect(options).toEqual({ triggerTurn: true, deliverAs: "steer" });
 
     fire("session_before_compact");
     events.emit(CHANNELS.NOTIFICATION, makePayload({ attention: "turn" }));
     fire("session_compact_failed");
-    expect(displayedCalls(sendMessage)).toHaveLength(2);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
     dispose();
   });
 
@@ -192,11 +184,11 @@ describe("registerNotificationDelivery", () => {
     expect(sendMessage).not.toHaveBeenCalled();
 
     fire("session_compact");
-    expect(displayedCalls(sendMessage)).toHaveLength(20);
+    expect(sendMessage).toHaveBeenCalledTimes(20);
 
     vi.advanceTimersByTime(60_000);
-    expect(displayedCalls(sendMessage)).toHaveLength(21);
-    const [summary] = displayedCalls(sendMessage).at(-1) ?? [];
+    expect(sendMessage).toHaveBeenCalledTimes(21);
+    const [summary] = sendMessage.mock.calls.at(-1) ?? [];
     expect(summary.details).toEqual(
       expect.objectContaining({
         kind: "log_match_suppressed",
@@ -228,8 +220,8 @@ describe("registerNotificationDelivery", () => {
     expect(sendMessage).not.toHaveBeenCalled();
 
     fire("session_compact");
-    expect(displayedCalls(sendMessage)).toHaveLength(21);
-    const [summary, options] = displayedCalls(sendMessage).at(-1) ?? [];
+    expect(sendMessage).toHaveBeenCalledTimes(21);
+    const [summary, options] = sendMessage.mock.calls.at(-1) ?? [];
     expect(summary.details).toEqual(
       expect.objectContaining({
         kind: "log_match_suppressed",
@@ -253,8 +245,8 @@ describe("registerNotificationDelivery", () => {
     isIdle.mockReturnValueOnce(true).mockReturnValueOnce(false);
     events.emit(CHANNELS.NOTIFICATION, makePayload({ attention: "turn" }));
     events.emit(CHANNELS.NOTIFICATION, makePayload({ attention: "context" }));
-    expect(displayedCalls(sendMessage)[0][0].details.sessionIdle).toBe(true);
-    expect(displayedCalls(sendMessage)[1][0].details.sessionIdle).toBe(false);
+    expect(sendMessage.mock.calls[0][0].details.sessionIdle).toBe(true);
+    expect(sendMessage.mock.calls[1][0].details.sessionIdle).toBe(false);
     expect(isIdle).toHaveBeenCalledTimes(2);
 
     dispose();
@@ -273,8 +265,8 @@ describe("registerNotificationDelivery", () => {
 
     isIdle.mockReturnValue(false);
     fire("session_compact");
-    expect(displayedCalls(sendMessage)).toHaveLength(1);
-    expect(displayedCalls(sendMessage)[0][0].details.sessionIdle).toBe(false);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0][0].details.sessionIdle).toBe(false);
 
     dispose();
   });

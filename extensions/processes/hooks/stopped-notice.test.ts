@@ -98,7 +98,8 @@ describe("registerStoppedNoticeHook", () => {
     const [message, options] = sendMessage.mock.calls[0];
     expect(message.customType).toBe(MESSAGE_TYPE_PROCESSES_STOPPED);
     expect(message.display).toBe(true);
-    expect(message.content).toContain("2 background processes");
+    expect(message.content).toContain("<process_event");
+    expect(message.content).toContain('"name":"api-server"');
     expect(message.details).toEqual({
       processes: [
         { name: "api-server", command: "npm run dev" },
@@ -106,6 +107,32 @@ describe("registerStoppedNoticeHook", () => {
       ],
     });
     expect(options).toEqual({ triggerTurn: false });
+  });
+
+  it("includes process ids when the entry carries them", () => {
+    const { pi, sendMessage } = makePi([
+      stoppedEntry([
+        { id: "proc_1", name: "api-server", command: "npm run dev" },
+      ]),
+    ]);
+
+    registerStoppedNoticeHook(pi);
+
+    const [message] = sendMessage.mock.calls[0];
+    expect(message.content).toContain('"id":"proc_1"');
+  });
+
+  it("truncates long commands in the content", () => {
+    const long = "x".repeat(200);
+    const { pi, sendMessage } = makePi([
+      stoppedEntry([{ name: "api-server", command: long }]),
+    ]);
+
+    registerStoppedNoticeHook(pi);
+
+    const [message] = sendMessage.mock.calls[0];
+    expect(message.content).toContain("…");
+    expect(message.content).not.toContain(long);
   });
 
   it("sends nothing once a later stopped message consumed the entry", () => {

@@ -7,8 +7,13 @@ import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
 import { MESSAGE_TYPE_PROCESSES_STOPPED } from "../constants";
+import {
+  escapeXmlAttribute,
+  escapeXmlText,
+} from "../notifications/render-content";
 
 const StoppedProcessSchema = Type.Object({
+  id: Type.String(),
   name: Type.String(),
   command: Type.String(),
 });
@@ -40,10 +45,11 @@ export function registerStoppedNoticeHook(pi: ExtensionAPI): void {
     const details = parseStoppedProcesses(entry.data);
     if (details.processes.length === 0) return;
 
+    const content = summary(details.processes);
     pi.sendMessage<ProcessesStoppedDetails>(
       {
         customType: MESSAGE_TYPE_PROCESSES_STOPPED,
-        content: summary(details.processes.length),
+        content,
         display: true,
         details,
       },
@@ -52,9 +58,24 @@ export function registerStoppedNoticeHook(pi: ExtensionAPI): void {
   });
 }
 
-function summary(count: number): string {
-  const noun = count === 1 ? "process" : "processes";
-  return `[processes] ${count} background ${noun} stopped when the previous session ended.`;
+const MAX_COMMAND_LENGTH = 120;
+
+function truncateCommand(command: string): string {
+  return command.length > MAX_COMMAND_LENGTH
+    ? `${command.slice(0, MAX_COMMAND_LENGTH)}…`
+    : command;
+}
+
+function summary(processes: StoppedProcessRecord[]): string {
+  const lines = processes.map((proc) => {
+    const attrs = ` id="${escapeXmlAttribute(proc.id)}" name="${escapeXmlAttribute(proc.name)}"`;
+    return `  <process${attrs}>${escapeXmlText(truncateCommand(proc.command))}</process>`;
+  });
+  return [
+    `<process_event type="stopped" count="${processes.length}">`,
+    ...lines,
+    "</process_event>",
+  ].join("\n");
 }
 
 function parseStoppedProcesses(data: unknown): ProcessesStoppedDetails {

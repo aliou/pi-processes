@@ -46,7 +46,7 @@ export function registerCleanupHook(
     if (liveProcesses.length > 0) {
       appendStoppedProcessesEntry(
         pi,
-        liveProcesses.map(({ name, command }) => ({ name, command })),
+        liveProcesses.map(({ id, name, command }) => ({ id, name, command })),
       );
     }
 

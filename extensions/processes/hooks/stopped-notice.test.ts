@@ -53,11 +53,11 @@ describe("appendStoppedProcessesEntry", () => {
     const pi = { appendEntry } as unknown as ExtensionAPI;
 
     appendStoppedProcessesEntry(pi, [
-      { name: "api-server", command: "npm run dev" },
+      { id: "proc_1", name: "api-server", command: "npm run dev" },
     ]);
 
     expect(appendEntry).toHaveBeenCalledWith(MESSAGE_TYPE_PROCESSES_STOPPED, {
-      processes: [{ name: "api-server", command: "npm run dev" }],
+      processes: [{ id: "proc_1", name: "api-server", command: "npm run dev" }],
     });
   });
 
@@ -69,7 +69,7 @@ describe("appendStoppedProcessesEntry", () => {
 
     expect(() =>
       appendStoppedProcessesEntry(pi, [
-        { name: "api-server", command: "npm run dev" },
+        { id: "proc_1", name: "api-server", command: "npm run dev" },
       ]),
     ).not.toThrow();
   });
@@ -87,8 +87,8 @@ describe("registerStoppedNoticeHook", () => {
   it("sends one displayed, non-waking message with the stopped processes", () => {
     const { pi, sendMessage } = makePi([
       stoppedEntry([
-        { name: "api-server", command: "npm run dev" },
-        { name: "watcher", command: "node watcher.mjs" },
+        { id: "proc_1", name: "api-server", command: "npm run dev" },
+        { id: "proc_2", name: "watcher", command: "node watcher.mjs" },
       ]),
     ]);
 
@@ -98,19 +98,41 @@ describe("registerStoppedNoticeHook", () => {
     const [message, options] = sendMessage.mock.calls[0];
     expect(message.customType).toBe(MESSAGE_TYPE_PROCESSES_STOPPED);
     expect(message.display).toBe(true);
-    expect(message.content).toContain("2 background processes");
+    expect(message.content).toBe(
+      [
+        '<process_event type="stopped" count="2">',
+        '  <process id="proc_1" name="api-server">npm run dev</process>',
+        '  <process id="proc_2" name="watcher">node watcher.mjs</process>',
+        "</process_event>",
+      ].join("\n"),
+    );
     expect(message.details).toEqual({
       processes: [
-        { name: "api-server", command: "npm run dev" },
-        { name: "watcher", command: "node watcher.mjs" },
+        { id: "proc_1", name: "api-server", command: "npm run dev" },
+        { id: "proc_2", name: "watcher", command: "node watcher.mjs" },
       ],
     });
     expect(options).toEqual({ triggerTurn: false });
   });
 
+  it("truncates long commands in the content", () => {
+    const long = "x".repeat(200);
+    const { pi, sendMessage } = makePi([
+      stoppedEntry([{ id: "proc_1", name: "api-server", command: long }]),
+    ]);
+
+    registerStoppedNoticeHook(pi);
+
+    const [message] = sendMessage.mock.calls[0];
+    expect(message.content).toContain("…");
+    expect(message.content).not.toContain(long);
+  });
+
   it("sends nothing once a later stopped message consumed the entry", () => {
     const { pi, sendMessage } = makePi([
-      stoppedEntry([{ name: "api-server", command: "npm run dev" }]),
+      stoppedEntry([
+        { id: "proc_1", name: "api-server", command: "npm run dev" },
+      ]),
       stoppedMessage(),
     ]);
 
@@ -121,16 +143,18 @@ describe("registerStoppedNoticeHook", () => {
 
   it("notifies again for an entry written after the last consuming message", () => {
     const { pi, sendMessage } = makePi([
-      stoppedEntry([{ name: "old", command: "old" }]),
+      stoppedEntry([{ id: "proc_old", name: "old", command: "old" }]),
       stoppedMessage(),
-      stoppedEntry([{ name: "api-server", command: "npm run dev" }]),
+      stoppedEntry([
+        { id: "proc_1", name: "api-server", command: "npm run dev" },
+      ]),
     ]);
 
     registerStoppedNoticeHook(pi);
 
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage.mock.calls[0][0].details).toEqual({
-      processes: [{ name: "api-server", command: "npm run dev" }],
+      processes: [{ id: "proc_1", name: "api-server", command: "npm run dev" }],
     });
   });
 

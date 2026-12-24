@@ -25,7 +25,7 @@ function makeTheme(): Theme {
 
 function details(
   processes: StoppedProcessRecord[] = [
-    { name: "api-server", command: "npm run dev" },
+    { id: "proc_1", name: "api-server", command: "npm run dev" },
   ],
 ): ProcessesStoppedDetails {
   return { processes };
@@ -80,8 +80,8 @@ describe("renderStoppedNoticeMessage", () => {
   it("renders a plural summary and process rows when expanded", () => {
     const lines = render(
       details([
-        { name: "api-server", command: "npm run dev" },
-        { name: "watcher", command: "node watcher.mjs" },
+        { id: "proc_1", name: "api-server", command: "npm run dev" },
+        { id: "proc_2", name: "watcher", command: "node watcher.mjs" },
       ]),
       { expanded: true },
     ).render(80);

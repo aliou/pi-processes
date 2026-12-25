@@ -1,5 +1,15 @@
 # @aliou/pi-processes
 
+## 0.15.0
+
+### Minor Changes
+
+- 2c40ae6: Stop sending the deprecated `ad-process:notification` copy of each process notification. The hidden copy still reached the model, so every notification was in context twice. Extensions that match `ad-process:notification` must match `pi-processes:notification` instead. Notifications saved in older sessions still render.
+
+### Patch Changes
+
+- b71abcb: The stopped-processes context notice now includes each process's id, name, and truncated command.
+
 ## 0.14.1
 
 ### Patch Changes

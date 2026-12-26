@@ -21,6 +21,7 @@ import {
   MAX_TAIL_READ_BYTES,
   START_EXIT_GRACE_MS,
 } from "./limits";
+import { ProcessLogStore } from "./process-log-store";
 
 const fakeProcesses = new Map<number, FakeChildProcess>();
 let nextPid = 10_000;
@@ -805,6 +806,59 @@ describe("kill", () => {
         endTime: expect.any(Number),
       }),
     });
+  });
+
+  it("preserves a natural exit while kill waits for logs to finish", async () => {
+    vi.useFakeTimers();
+    using manager = new ProcessManager();
+    const pending = manager.start("test", "sleep 60", "/tmp");
+    await vi.advanceTimersByTimeAsync(START_EXIT_GRACE_MS);
+    const info = await pending;
+    const child = fakeProcesses.get(info.pid);
+    assert(child, "fake child should exist");
+    child.kill = () => true;
+
+    const events = collectEvents(manager);
+    const settled = vi.fn();
+    const resultPromise = manager.kill(info.id).finally(settled);
+    let resolve!: () => void;
+    const promise = new Promise<void>((res) => {
+      resolve = res;
+    });
+    const finish = vi
+      .spyOn(ProcessLogStore.prototype, "finish")
+      .mockReturnValue(promise);
+    const exit = {
+      endTime: Date.now(),
+      endReason: "exit",
+      signal: null,
+      exitCode: 0,
+      success: true,
+    };
+
+    let pendingInfo: ReturnType<typeof manager.get>;
+    try {
+      child.finish(0);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(settled).not.toHaveBeenCalled();
+      expect(events.filter((e) => e.type === "process_ended")).toHaveLength(0);
+      pendingInfo = manager.get(info.id);
+    } finally {
+      resolve();
+      finish.mockRestore();
+      await resultPromise;
+    }
+
+    const result = await resultPromise;
+    expect(events.filter((e) => e.type === "process_ended")).toEqual([
+      { type: "process_ended", info: result.info },
+    ]);
+    expect(result).toMatchObject({
+      ok: true,
+      info: { ...exit, status: "exited" },
+    });
+    expect(manager.get(info.id)).toEqual(result.info);
+    expect(pendingInfo).toMatchObject(exit);
   });
 
   it("does not reclassify a timed-out process on the liveness tick", async () => {

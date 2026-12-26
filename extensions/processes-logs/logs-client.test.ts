@@ -5,6 +5,46 @@ import { CHANNELS } from "../shared/protocol";
 import { connectToProcessLogs } from "./logs-client";
 
 describe("connectToProcessLogs", () => {
+  it("shares one chunk listener until the last subscription closes", () => {
+    const events = createEventBus();
+    const ids: string[] = [];
+    events.on(CHANNELS.LOGS_SUBSCRIBE, (payload) => {
+      const { subscriberId, reply } = payload as LogsSubscribePayload;
+      ids.push(subscriberId);
+      reply({ ok: true, initialLines: [] });
+    });
+    const listen = events.on.bind(events);
+    const on = vi
+      .spyOn(events, "on")
+      .mockImplementation((channel, handler) =>
+        vi.fn(listen(channel, handler)),
+      );
+    const clients = Array.from({ length: 13 }, () => {
+      const connection = connectToProcessLogs(events, "proc_1");
+      if ("error" in connection) throw new Error(connection.error);
+      const receive = vi.fn();
+      connection.onChunk(receive);
+      return { receive, unsubscribe: connection.unsubscribe };
+    });
+    expect(on).toHaveBeenCalledOnce();
+    const detach = on.mock.results[0].value;
+    const [first, ...others] = clients;
+    events.emit(CHANNELS.LOGS_CHUNK, {
+      subscriberId: ids[0],
+      processId: "proc_1",
+      lines: [{ type: "stdout", text: "hello" }],
+    });
+    expect(first.receive).toHaveBeenCalledOnce();
+    for (const client of others) {
+      expect(client.receive).not.toHaveBeenCalled();
+      client.unsubscribe();
+    }
+    expect(detach).not.toHaveBeenCalled();
+    first.unsubscribe();
+    first.unsubscribe();
+    expect(detach).toHaveBeenCalledOnce();
+  });
+
   it("returns initial lines from the subscription reply", () => {
     const events = createEventBus();
     const lines = [{ type: "stdout" as const, text: "hello" }];
@@ -108,7 +148,9 @@ describe("connectToProcessLogs", () => {
 
   it("returns an error when the core extension does not reply", () => {
     const events = createEventBus();
+    const on = vi.spyOn(events, "on");
     const result = connectToProcessLogs(events, "proc_1");
+    expect(on).not.toHaveBeenCalled();
     expect("ok" in result && result.ok === false).toBe(true);
   });
 

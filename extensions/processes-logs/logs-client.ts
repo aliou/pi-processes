@@ -13,6 +13,39 @@ export interface LogsConnection {
   unsubscribe: () => void;
 }
 
+type ChunkHandler = (chunk: LogsChunkPayload) => void;
+
+// Cached tabs and the dock share one listener on the same event bus.
+const dispatchers = new WeakMap<
+  EventBus,
+  { handlers: Map<string, ChunkHandler>; dispose: () => void }
+>();
+
+function listenForChunks(
+  events: EventBus,
+  subscriberId: string,
+  handler: ChunkHandler,
+): () => void {
+  let dispatcher = dispatchers.get(events);
+  if (!dispatcher) {
+    const handlers = new Map<string, ChunkHandler>();
+    const dispose = events.on(CHANNELS.LOGS_CHUNK, (raw) => {
+      const chunk = raw as LogsChunkPayload;
+      handlers.get(chunk.subscriberId)?.(chunk);
+    });
+    dispatcher = { handlers, dispose };
+    dispatchers.set(events, dispatcher);
+  }
+  dispatcher.handlers.set(subscriberId, handler);
+  return () => {
+    dispatcher.handlers.delete(subscriberId);
+    if (dispatcher.handlers.size === 0) {
+      dispatchers.delete(events);
+      dispatcher.dispose();
+    }
+  };
+}
+
 export function connectToProcessLogs(
   events: EventBus,
   processId: string,
@@ -25,14 +58,7 @@ export function connectToProcessLogs(
   let disposed = false;
   const chunkCallbacks = new Set<(lines: ProcessLogLine[]) => void>();
 
-  const disposeChunkListener = events.on(CHANNELS.LOGS_CHUNK, (raw) => {
-    if (disposed) return;
-    const chunk = raw as LogsChunkPayload;
-    if (chunk.subscriberId !== subscriberId || chunk.processId !== processId)
-      return;
-
-    for (const callback of chunkCallbacks) callback(chunk.lines);
-  });
+  let disposeChunkListener: (() => void) | undefined;
 
   const payload: LogsSubscribePayload = {
     subscriberId,
@@ -51,20 +77,27 @@ export function connectToProcessLogs(
   events.emit(CHANNELS.LOGS_SUBSCRIBE, payload);
 
   if (!replied) {
-    disposeChunkListener();
     return {
       ok: false,
       error: "processes core extension did not reply to log subscription",
     };
   }
   if (error) {
-    disposeChunkListener();
     return { ok: false, error };
   }
 
   return {
     initialLines,
     onChunk: (callback) => {
+      if (disposed) return () => {};
+      disposeChunkListener ??= listenForChunks(
+        events,
+        subscriberId,
+        (chunk) => {
+          if (chunk.processId !== processId) return;
+          for (const cb of chunkCallbacks) cb(chunk.lines);
+        },
+      );
       chunkCallbacks.add(callback);
       return () => chunkCallbacks.delete(callback);
     },
@@ -72,7 +105,7 @@ export function connectToProcessLogs(
       if (disposed) return;
       disposed = true;
       chunkCallbacks.clear();
-      disposeChunkListener();
+      disposeChunkListener?.();
       const unsubscribePayload: LogsUnsubscribePayload = { subscriberId };
       events.emit(CHANNELS.LOGS_UNSUBSCRIBE, unsubscribePayload);
     },

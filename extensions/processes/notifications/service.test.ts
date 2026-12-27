@@ -5,6 +5,7 @@ import { flushQueuedMacrotasks } from "../../../tests/utils/async";
 import type { ProcessProtocolNotificationPayload } from "../../shared/protocol";
 import { CHANNELS } from "../../shared/protocol";
 
+import { killIntentionally } from "../handlers/kill-process";
 import { createNotificationRegistry } from "./registry";
 import { createNotificationService } from "./service";
 
@@ -130,6 +131,44 @@ describe("NotificationService", () => {
 
     expect(spy.emitted).toHaveLength(1);
     expect(spy.emitted[0].attention).toBe("turn");
+
+    service.dispose();
+  });
+
+  it("keeps the intentional-stop bypass when the kill resolves before the deferred end handler", async () => {
+    const fakeManager = createFakeManager();
+    const spy = createNotificationSpy();
+    const registry = createNotificationRegistry();
+
+    registry.register("proc_1", { onSuccess: "turn", onKilled: "ignore" });
+
+    const service = createNotificationService({
+      events: spy.events,
+      manager: fakeManager as never,
+      registry,
+      getProcess: (id) => processes.get(id) ?? null,
+    });
+
+    const endedInfo = makeInfo({
+      id: "proc_1",
+      status: "exited",
+      success: true,
+      exitCode: 0,
+      endReason: "exit",
+    });
+    const kill = async () => {
+      fakeManager.emit({ type: "process_ended", info: endedInfo });
+      return { ok: true as const, info: endedInfo };
+    };
+    (fakeManager as unknown as { kill: typeof kill }).kill = kill;
+
+    await killIntentionally(fakeManager as never, registry, "proc_1");
+    await flushQueuedMacrotasks();
+
+    expect(spy.emitted).toHaveLength(1);
+    expect(spy.emitted[0].kind).toBe("success");
+    expect(spy.emitted[0].attention).toBe("context");
+    expect(registry.get("proc_1")).toBeNull();
 
     service.dispose();
   });

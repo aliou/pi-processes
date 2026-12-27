@@ -71,8 +71,8 @@ export class LogOverlayComponent implements Component {
   private processes: ProcessInfo[] = [];
   private selectedIndex = 0;
   private tabViewOffset = 0;
-  private connection: LogsConnection | null = null;
   private viewer: LogFileViewer | null = null;
+  private readonly connections = new Map<string, LogsConnection>();
   private message: string | null = null;
   private mode: OverlayMode = "normal";
   private searchInput = new Input();
@@ -252,9 +252,8 @@ export class LogOverlayComponent implements Component {
       clearTimeout(this.renderTimer);
       this.renderTimer = null;
     }
-    this.connection?.unsubscribe();
-    this.connection = null;
     this.viewer = null;
+    this.unsubscribeAll();
     this.viewers.clear();
     this.notifyMarkers.clear();
     for (const dispose of this.disposers.splice(0)) dispose();
@@ -369,8 +368,7 @@ export class LogOverlayComponent implements Component {
 
     if (this.processes.length === 0) {
       this.selectedIndex = 0;
-      this.connection?.unsubscribe();
-      this.connection = null;
+      this.unsubscribeAll();
       this.viewer = null;
       this.pruneRemovedProcesses();
       return;
@@ -396,6 +394,9 @@ export class LogOverlayComponent implements Component {
       if (!live.has(id) && this.viewers.get(id) !== this.viewer) {
         this.viewers.delete(id);
       }
+    }
+    for (const id of [...this.connections.keys()]) {
+      if (!live.has(id)) this.unsubscribe(id);
     }
     for (const id of [...this.notifyMarkers.keys()]) {
       if (!live.has(id) && id !== this.selectedProcess()?.id) {
@@ -455,13 +456,15 @@ export class LogOverlayComponent implements Component {
 
   private subscribeToSelected(): void {
     const selected = this.selectedProcess();
-    // Drop the live subscription on switch, but keep the viewer (search,
-    // scroll, follow, stream filter) cached for the next time this tab is
-    // selected. Only one process is subscribed at a time.
-    this.connection?.unsubscribe();
-    this.connection = null;
     this.viewer = null;
     if (!selected) return;
+
+    const cached = this.viewers.get(selected.id);
+    if (cached && this.connections.has(selected.id)) {
+      this.viewer = cached;
+      this.reapplyNotifyMarkers(selected.id, cached);
+      return;
+    }
 
     const connection = connectToProcessLogs(this.opts.events, selected.id, {
       tailLines: this.opts.config.output.defaultTailLines,
@@ -473,36 +476,36 @@ export class LogOverlayComponent implements Component {
     }
 
     this.message = null;
-    this.connection = connection;
+    this.connections.set(selected.id, connection);
 
-    // Reuse a cached viewer if we already viewed this process; otherwise
-    // create one from the fresh initial tail.
-    let viewer = this.viewers.get(selected.id);
-    if (!viewer) {
-      viewer = new LogFileViewer(connection.initialLines, this.opts.theme, {
-        followEnabled: this.opts.config.follow.enabledByDefault,
-        maxBufferLines: this.opts.config.output.maxOutputLines,
-        maxBufferBytes: this.opts.config.output.maxOutputBytes,
-      });
-      this.viewers.set(selected.id, viewer);
-      this.pruneCachedViewers();
-    }
-    // NOTE: do NOT re-feed connection.initialLines into a cached viewer --
-    // doing so would duplicate lines already in its buffer.
+    const viewer = new LogFileViewer(connection.initialLines, this.opts.theme, {
+      followEnabled: this.opts.config.follow.enabledByDefault,
+      maxBufferLines: this.opts.config.output.maxOutputLines,
+      maxBufferBytes: this.opts.config.output.maxOutputBytes,
+    });
+    this.viewers.set(selected.id, viewer);
+    this.pruneCachedViewers();
     this.viewer = viewer;
-
-    // Re-apply any notify markers that arrived while this viewer was
-    // detached (addNotifyMatch is a set, so this is idempotent for ones
-    // already applied).
-    const stored = this.notifyMarkers.get(selected.id);
-    if (stored) for (const mark of stored) viewer.addNotifyMatch(mark);
+    this.reapplyNotifyMarkers(selected.id, viewer);
 
     connection.onChunk((lines: ProcessLogLine[]) => {
-      // The active viewer may have changed by the time a chunk arrives; only
-      // feed the one that is still current.
-      this.viewer?.appendLines(lines);
-      this.scheduleRender();
+      this.viewers.get(selected.id)?.appendLines(lines);
+      if (this.viewer === viewer) this.scheduleRender();
     });
+  }
+
+  private reapplyNotifyMarkers(processId: string, viewer: LogFileViewer): void {
+    const stored = this.notifyMarkers.get(processId);
+    if (stored) for (const mark of stored) viewer.addNotifyMatch(mark);
+  }
+
+  private unsubscribe(processId: string): void {
+    this.connections.get(processId)?.unsubscribe();
+    this.connections.delete(processId);
+  }
+
+  private unsubscribeAll(): void {
+    for (const id of [...this.connections.keys()]) this.unsubscribe(id);
   }
 
   /** Keep the retained-viewer map bounded across a long session. */
@@ -519,6 +522,7 @@ export class LogOverlayComponent implements Component {
         continue;
       }
       this.viewers.delete(oldest);
+      this.unsubscribe(oldest);
     }
   }
 

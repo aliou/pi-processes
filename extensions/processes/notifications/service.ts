@@ -61,12 +61,13 @@ export function createNotificationService(deps: NotificationServiceDeps): {
     if (disposed) return;
 
     if (event.type === "process_ended") {
+      const isIntentionalStop = registry.consumeIntentionalStop(event.info.id);
       // Defer to a macrotask so that executeStart can mark immediate exits as
       // start-reported before we read the registry. manager.start() may
       // synchronously emit process_ended for missing_pid.
       setImmediate(() => {
         if (disposed) return;
-        handleProcessEnded(event.info);
+        handleProcessEnded(event.info, isIntentionalStop);
       });
       return;
     }
@@ -77,8 +78,10 @@ export function createNotificationService(deps: NotificationServiceDeps): {
     }
   }
 
-  function handleProcessEnded(info: ProcessInfo): void {
-    const isIntentionalStop = registry.consumeIntentionalStop(info.id);
+  function handleProcessEnded(
+    info: ProcessInfo,
+    isIntentionalStop: boolean,
+  ): void {
     const kind = classifyProcessEnd(info);
 
     if (isIntentionalStop) {

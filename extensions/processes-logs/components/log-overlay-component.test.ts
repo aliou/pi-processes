@@ -68,21 +68,41 @@ function makeEvents(
   processes: ProcessInfo[],
   initialLines: Record<string, ProcessLogLine[]>,
 ) {
-  return {
-    on: vi.fn((_channel: string, _cb: (payload: never) => void) => () => {}),
+  const chunkListeners: Array<(payload: unknown) => void> = [];
+  const subscriberIds = new Map<string, string>();
+  const events = {
+    on: vi.fn((channel: string, cb: (payload: never) => void) => {
+      if (channel === CHANNELS.LOGS_CHUNK)
+        chunkListeners.push(cb as (payload: unknown) => void);
+      return () => {};
+    }),
     emit: vi.fn((channel: string, payload: never) => {
-      const p = payload as { reply?: (v: unknown) => void; processId?: string };
+      const p = payload as {
+        reply?: (v: unknown) => void;
+        processId?: string;
+        subscriberId?: string;
+      };
       if (channel === CHANNELS.REQUEST_LIST) {
         p.reply?.(processes);
         return;
       }
       if (channel === CHANNELS.LOGS_SUBSCRIBE) {
         const lines = initialLines[p.processId ?? ""] ?? [];
+        subscriberIds.set(p.processId ?? "", p.subscriberId ?? "");
         p.reply?.({ ok: true, initialLines: lines });
         return;
       }
       // LOGS_UNSUBSCRIBE and any other channels are fire-and-forget.
     }),
+  };
+  return {
+    events,
+    emitChunk(processId: string, lines: ProcessLogLine[]): void {
+      const subscriberId = subscriberIds.get(processId) ?? "";
+      for (const listener of chunkListeners) {
+        listener({ subscriberId, processId, lines });
+      }
+    },
   };
 }
 
@@ -104,7 +124,7 @@ function makeOverlay() {
     proc_1: [{ type: "stdout", text: "proc-one-line" }],
     proc_2: [{ type: "stdout", text: "proc-two-line" }],
   };
-  const events = makeEvents([proc1, proc2], initialLines);
+  const { events, emitChunk } = makeEvents([proc1, proc2], initialLines);
   const tui = {
     requestRender: () => {},
     terminal: { rows: 40, columns: 120 },
@@ -118,7 +138,7 @@ function makeOverlay() {
     onClose: () => {},
     initialProcessId: "proc_1",
   });
-  return { overlay, width: 120 };
+  return { overlay, width: 120, emitChunk };
 }
 
 /**
@@ -166,6 +186,36 @@ describe("LogOverlayComponent viewer cache", () => {
     // grow to two lines ("L2/2"). The cache must preserve the original.
     expect(footer(overlay, width)).toContain("L1/1");
     expect(footer(overlay, width)).not.toContain("L2/2");
+  });
+});
+
+describe("LogOverlayComponent output while a tab is hidden", () => {
+  it("shows lines printed while another tab was selected", () => {
+    const { overlay, width, emitChunk } = makeOverlay();
+
+    overlay.handleInput(TAB);
+    emitChunk("proc_1", [
+      { type: "stdout", text: "late 1" },
+      { type: "stdout", text: "late 2" },
+    ]);
+
+    overlay.handleInput(TAB);
+    overlay.handleInput("G");
+    const surface = footer(overlay, width);
+    expect(surface).toContain("L3/3");
+    expect(surface).toContain("late 1");
+    expect(surface).toContain("late 2");
+  });
+
+  it("counts each hidden-period line once", () => {
+    const { overlay, width, emitChunk } = makeOverlay();
+
+    overlay.handleInput(TAB);
+    emitChunk("proc_1", [{ type: "stdout", text: "late 1" }]);
+    overlay.handleInput(TAB);
+    overlay.handleInput("G");
+    expect(footer(overlay, width)).toContain("L2/2");
+    expect(footer(overlay, width)).not.toContain("L3/3");
   });
 });
 
@@ -225,7 +275,7 @@ function makePagedOverlay(count: number, tuiOverrides: object = {}) {
       text: `line ${i}`,
     })),
   };
-  const events = makeEvents([proc], initialLines);
+  const { events } = makeEvents([proc], initialLines);
   const tui = {
     requestRender: () => {},
     terminal: { rows: TERMINAL_ROWS, columns: 120 },
@@ -292,7 +342,7 @@ describe("LogOverlayComponent page scrolling", () => {
 describe("LogOverlayComponent auto-hide", () => {
   it("stays open throughout termination and closes after the process exits", () => {
     const process = makeProcess();
-    const events = makeEvents([process], {});
+    const { events } = makeEvents([process], {});
     const changedListeners: Array<(payload: never) => void> = [];
     events.on = vi.fn((channel: string, listener: (payload: never) => void) => {
       if (channel === CHANNELS.CHANGED) changedListeners.push(listener);

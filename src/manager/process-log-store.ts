@@ -164,13 +164,17 @@ export class ProcessLogStore {
     ]).then(() => undefined);
   }
 
-  readTailLines(filePath: string, lines: number): string[] {
+  markCombinedPublished(file: string): void {
+    this.writers.get(file)?.markPublished();
+  }
+
+  readTailLines(filePath: string, lines: number, end = Infinity): string[] {
     if (lines <= 0) return [];
 
     let fd: number | undefined;
     try {
       fd = openSync(filePath, "r");
-      const size = fstatSync(fd).size;
+      const size = Math.min(fstatSync(fd).size, end);
       if (size === 0) return [];
 
       const buffer = Buffer.allocUnsafe(Math.min(size, MAX_TAIL_READ_BYTES));
@@ -267,8 +271,12 @@ export class ProcessLogStore {
   getCombinedOutput(
     combinedFile: string,
     tailLines: number,
+    options?: { publishedOnly?: boolean },
   ): Array<{ type: "stdout" | "stderr"; text: string }> {
-    const rawLines = this.readTailLines(combinedFile, tailLines);
+    const end = options?.publishedOnly
+      ? this.writers.get(combinedFile)?.publishedEnd
+      : undefined;
+    const rawLines = this.readTailLines(combinedFile, tailLines, end);
     return rawLines.map((line) => {
       if (line.startsWith("2:")) {
         return { type: "stderr" as const, text: line.slice(2) };

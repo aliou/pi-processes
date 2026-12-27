@@ -32,6 +32,7 @@ export function registerLogSubscriptions(
     const initialLines = manager.getCombinedOutput(
       request.processId,
       request.tailLines ?? 100,
+      { publishedOnly: true },
     );
 
     if (!initialLines) {

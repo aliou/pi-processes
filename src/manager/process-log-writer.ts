@@ -10,6 +10,15 @@ export class ProcessLogWriter {
   private readonly marker: Buffer;
   private readonly maxFileBytes: number;
   private projectedBytes: number;
+  private publishedBytes = 0;
+
+  markPublished(): void {
+    this.publishedBytes = this.projectedBytes;
+  }
+
+  get publishedEnd(): number {
+    return this.publishedBytes;
+  }
   private queue: QueueEntry[] = [];
   private pendingBytes = 0;
   private running = false;
@@ -36,6 +45,8 @@ export class ProcessLogWriter {
     if (this.projectedBytes + chunkBytes > this.maxFileBytes) {
       this.queue.push(null);
       this.projectedBytes = this.marker.length;
+      // The previous window's byte positions do not apply after rotation.
+      this.publishedBytes = 0;
     }
     this.queue.push(chunk);
     this.projectedBytes += chunkBytes;

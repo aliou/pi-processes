@@ -244,7 +244,9 @@ Push-based log tailing between the core extension and the logs extension.
 
 Subscribe to a process's log stream, with an optional initial tail. Replies
 with the initial lines or an error; the core extension keeps streaming new
-lines to the subscriber after the initial tail.
+lines to the subscriber after the initial tail. The tail ends at the last
+dispatched output batch. Lines already on disk that are still waiting for
+the throttle timer arrive in the next chunk only.
 
 #### processes:logs:chunk
 

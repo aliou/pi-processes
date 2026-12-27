@@ -63,7 +63,9 @@ describe("registerLogSubscriptions", () => {
       reply,
     });
 
-    expect(fake.manager.getCombinedOutput).toHaveBeenCalledWith("proc_1", 50);
+    expect(fake.manager.getCombinedOutput).toHaveBeenCalledWith("proc_1", 50, {
+      publishedOnly: true,
+    });
     expect(reply).toHaveBeenCalledWith({
       ok: true,
       initialLines: [{ type: "stdout", text: "initial" }],

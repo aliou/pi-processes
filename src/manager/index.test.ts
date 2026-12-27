@@ -1016,6 +1016,38 @@ describe("output retrieval", () => {
     expect(manager.getOutput("nonexistent")).toBeNull();
   });
 
+  it("joins a subscription tail to the next output batch without replaying lines", async () => {
+    vi.useFakeTimers();
+    using manager = new ProcessManager();
+    const pending = manager.start("test", "sleep 60", "/tmp");
+    await vi.advanceTimersByTimeAsync(START_EXIT_GRACE_MS);
+    const info = await pending;
+    const child = fakeProcesses.get(info.pid);
+    assert(child, "fake child should exist");
+
+    child.stdout.write("first\n");
+    child.stderr.write("same\n");
+    await vi.advanceTimersByTimeAsync(0);
+    const first = { type: "stdout", text: "first" };
+    const same = { type: "stderr", text: "same" };
+    expect(manager.getCombinedOutput(info.id)).toEqual([first, same]);
+
+    const initial = manager.getCombinedOutput(info.id, 100, {
+      publishedOnly: true,
+    });
+    assert(initial);
+    const events = collectEvents(manager);
+    child.stderr.write("same\n");
+    await vi.advanceTimersByTimeAsync(100);
+    const live = events.flatMap((e) =>
+      e.type === "process_output_changed" ? (e.appendedText ?? []) : [],
+    );
+    expect([...initial, ...live]).toEqual([first, same, same]);
+    expect(
+      manager.getCombinedOutput(info.id, 1, { publishedOnly: true }),
+    ).toEqual([same]);
+  });
+
   it("getCombinedOutput returns tagged lines", async () => {
     using manager = new ProcessManager();
     const info = await manager.start(

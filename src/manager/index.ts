@@ -148,10 +148,15 @@ export class ProcessManager {
   getCombinedOutput(
     id: string,
     tailLines = 100,
+    options?: { publishedOnly?: boolean },
   ): Array<{ type: "stdout" | "stderr"; text: string }> | null {
     const managed = this.registry.getRecord(id);
     if (!managed) return null;
-    return this.logStore.getCombinedOutput(managed.combinedFile, tailLines);
+    return this.logStore.getCombinedOutput(
+      managed.combinedFile,
+      tailLines,
+      options,
+    );
   }
 
   /**

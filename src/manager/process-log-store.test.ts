@@ -467,6 +467,26 @@ describe("ProcessLogStore", () => {
       expect(content.startsWith("[log truncated at 64 MB")).toBe(true);
     });
 
+    it("resets the subscription boundary when the combined log rotates", async () => {
+      using store = new ProcessLogStore("/tmp/test-logs", {
+        maxFileBytes: 128,
+      });
+      const paths = store.createLogs("proc_1");
+      const file = paths.combinedFile;
+      store.appendCombinedLine(file, "stdout", "a".repeat(110));
+      store.markCombinedPublished(file);
+      store.appendCombinedLine(file, "stderr", "pending after rotation");
+      await store.flush(paths);
+
+      expect(
+        store.getCombinedOutput(file, 10, { publishedOnly: true }),
+      ).toEqual([]);
+      store.markCombinedPublished(file);
+      expect(store.getCombinedOutput(file, 1, { publishedOnly: true })).toEqual(
+        [{ type: "stderr", text: "pending after rotation" }],
+      );
+    });
+
     it("keeps recent lines readable after truncation", async () => {
       using store = new ProcessLogStore("/tmp/test-logs", {
         maxFileBytes: 4096,

@@ -154,6 +154,9 @@ export class ProcessOutput {
     if (record.appendedLines.length === 0 && record.droppedLineCount === 0) {
       return undefined;
     }
+    // A log subscriber can join while the next batch is still throttled.
+    // Only include lines in its initial tail once this batch is dispatched.
+    this.logStore.markCombinedPublished(record.combinedFile);
     const lines = record.appendedLines;
     const droppedLines = record.droppedLineCount;
     record.appendedLines = [];

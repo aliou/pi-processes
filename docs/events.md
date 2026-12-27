@@ -56,9 +56,9 @@ notification service ──► processes:notification ──► delivery listene
 ## Process lifecycle
 
 A process starts once, can emit output any number of times, and reaches one
-terminal outcome. The manager events are synchronous; lifecycle notification
-classification is deferred so the start and stop handlers can register their
-markers first.
+terminal outcome. The notification service captures stop intent synchronously
+during the manager's end event. It defers classification so the start handler
+can mark immediate exits as already reported.
 
 ```
 process start | processes:command:start | processes:command:adopt
@@ -80,10 +80,10 @@ process start | processes:command:start | processes:command:adopt
       → processes:ended info
       → processes:changed { reason: "ended" }
       → notification service classifies the end on a deferred callback
-        → immediate exit already reported by process start
-          → no processes:notification
         → intentional stop
           → processes:notification { kind: classified kind, attention: "context" }
+        → immediate exit already reported by process start
+          → no processes:notification
         → any other end
           → processes:notification when the resolved attention is not suppressed
             → kind: success | failure | crash | killed

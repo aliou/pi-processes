@@ -5,6 +5,7 @@ import { flushQueuedMacrotasks } from "../../../tests/utils/async";
 import type { ProcessProtocolNotificationPayload } from "../../shared/protocol";
 import { CHANNELS } from "../../shared/protocol";
 
+import { killIntentionally } from "../handlers/kill-process";
 import { createNotificationRegistry } from "./registry";
 import { createNotificationService } from "./service";
 
@@ -68,6 +69,23 @@ function createNotificationSpy(): {
     emitted.push(payload as ProcessProtocolNotificationPayload);
   });
   return { events, emitted };
+}
+
+async function stopWithEndEvent(
+  manager: ReturnType<typeof createFakeManager>,
+  registry: ReturnType<typeof createNotificationRegistry>,
+  info: ProcessInfo,
+) {
+  await killIntentionally(
+    {
+      async kill() {
+        manager.emit({ type: "process_ended", info });
+        return { ok: true, info };
+      },
+    } as never,
+    registry,
+    info.id,
+  );
 }
 
 describe("NotificationService", () => {
@@ -140,7 +158,6 @@ describe("NotificationService", () => {
     const registry = createNotificationRegistry();
 
     registry.register("proc_1", { onKilled: "ignore" });
-    registry.markIntentionalStop("proc_1");
 
     const service = createNotificationService({
       events: spy.events,
@@ -149,16 +166,17 @@ describe("NotificationService", () => {
       getProcess: (id) => processes.get(id) ?? null,
     });
 
-    fakeManager.emit({
-      type: "process_ended",
-      info: makeInfo({
+    await stopWithEndEvent(
+      fakeManager,
+      registry,
+      makeInfo({
         id: "proc_1",
         status: "killed",
         success: false,
         endReason: "signal",
         exitCode: null,
       }),
-    });
+    );
     await flushQueuedMacrotasks();
 
     expect(spy.emitted).toHaveLength(1);
@@ -181,7 +199,6 @@ describe("NotificationService", () => {
       const registry = createNotificationRegistry();
 
       registry.register("proc_1", { onSuccess: "turn", onFailure: "turn" });
-      registry.markIntentionalStop("proc_1");
 
       const service = createNotificationService({
         events: spy.events,
@@ -190,15 +207,16 @@ describe("NotificationService", () => {
         getProcess: (id) => processes.get(id) ?? null,
       });
 
-      fakeManager.emit({
-        type: "process_ended",
-        info: makeInfo({
+      await stopWithEndEvent(
+        fakeManager,
+        registry,
+        makeInfo({
           id: "proc_1",
           success,
           exitCode,
           endReason: "exit",
         }),
-      });
+      );
       await flushQueuedMacrotasks();
 
       expect(spy.emitted).toHaveLength(1);

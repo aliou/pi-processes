@@ -185,7 +185,10 @@ use it:
 - The `/ps` overview panel `x` key (via `requestKill` →
   `CHANNELS.COMMAND_KILL`).
 
-When `handleProcessEnded` sees an intentional stop, it **bypasses the
+The service consumes the intentional-stop marker as soon as it receives
+`process_ended`, before `killIntentionally` can clear it on return. It passes
+that decision to the deferred callback. When `handleProcessEnded` sees an
+intentional stop, it **bypasses the
 per-process config entirely** and emits a single `context` notification with
 the classified kind. The agent is not woken, but it learns the process ended.
 User `onKilled`/`onSuccess`/`onFailure` settings are ignored on this path.
@@ -213,7 +216,7 @@ child process exits 0
       transition(managed, "exited")
       emit process_ended
         NotificationService.handleEvent               extensions/processes/notifications/service.ts
-          queueMicrotask → handleProcessEnded
+          setImmediate → handleProcessEnded
             classifyProcessEnd → "success"
             resolveAttention → config.onSuccess ?? "turn"
             emit kind=success attention=<onSuccess>
@@ -287,7 +290,8 @@ Default: a context message (no turn). `onKilled: "turn` promotes to a turn.
         manager.kill(id, opts)
           transition(managed, "killed"|"exited")
             emit process_ended
-              handleProcessEnded
+              handleEvent → registry.consumeIntentionalStop(id)
+              setImmediate → handleProcessEnded
                 isIntentionalStop? yes
                   BYPASS config — emit kind=<classified> attention="context"
                     delivery listener → sendProcessNotificationMessage(triggerTurn=false)

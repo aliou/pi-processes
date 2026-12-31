@@ -44,6 +44,13 @@ export function registerDockCommand(
       }
 
       controller.refresh();
+      if (action !== "close" && !controller.isOpen()) {
+        report(
+          ctx,
+          "No running processes to show in the dock. Use /ps:logs to read finished ones.",
+          "info",
+        );
+      }
     },
   });
 }

@@ -10,6 +10,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import type { ManagerEvent, ProcessInfo } from "../types";
@@ -21,6 +22,7 @@ import {
   MAX_TAIL_READ_BYTES,
   START_EXIT_GRACE_MS,
 } from "./limits";
+import { ProcessLogStore } from "./process-log-store";
 
 const fakeProcesses = new Map<number, FakeChildProcess>();
 let nextPid = 10_000;
@@ -219,6 +221,23 @@ function collectEvents(manager: ProcessManager): ManagerEvent[] {
   const events: ManagerEvent[] = [];
   manager.onEvent((e) => events.push(e));
   return events;
+}
+
+function endedInfos(events: ManagerEvent[]): ProcessInfo[] {
+  return events.flatMap((event) =>
+    event.type === "process_ended" ? [event.info] : [],
+  );
+}
+
+async function startLongRunning(
+  manager: ProcessManager,
+): Promise<{ info: ProcessInfo; child: FakeChildProcess }> {
+  const pending = manager.start("test", "sleep 60", "/tmp");
+  await vi.advanceTimersByTimeAsync(START_EXIT_GRACE_MS);
+  const info = await pending;
+  const child = fakeProcesses.get(info.pid);
+  assert(child, "fake child should exist");
+  return { info, child };
 }
 
 describe("start/list/get basics", () => {
@@ -507,6 +526,26 @@ describe("lifecycle events", () => {
     }
   });
 
+  it("keeps the exit code when a detached descendant holds the output open", async () => {
+    vi.useFakeTimers();
+    using manager = new ProcessManager();
+    const events = collectEvents(manager);
+    const { info, child } = await startLongRunning(manager);
+
+    child.exitCode = 0;
+    fakeProcesses.delete(info.pid);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(endedInfos(events)).toEqual([
+      expect.objectContaining({
+        status: "exited",
+        success: true,
+        exitCode: 0,
+        endReason: "exit",
+      }),
+    ]);
+  });
+
   it("emits processes_changed with updated reason on rename", async () => {
     using manager = new ProcessManager();
     const info = await manager.start("before", "sleep 60", "/tmp");
@@ -744,31 +783,49 @@ describe("kill", () => {
     expect(settledBeforeGrace).toBe(true);
   });
 
-  it("reports a timeout when the child closes but its process group survives", async () => {
+  it("completes the stop when the rest of the process group exits during the grace period", async () => {
     vi.useFakeTimers();
     using manager = new ProcessManager();
-    const pending = manager.start("test", "sleep 60", "/tmp");
-    await vi.advanceTimersByTimeAsync(START_EXIT_GRACE_MS);
-    const info = await pending;
-    const child = fakeProcesses.get(info.pid);
-    assert(child, "fake child should exist");
+    const { info, child } = await startLongRunning(manager);
     child.kill = () => {
       child.finish(0);
       fakeProcesses.set(info.pid, child);
+      setTimeout(() => fakeProcesses.delete(info.pid), 500);
       return true;
     };
 
     const stopping = manager.kill(info.id);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(manager.get(info.id)?.status).toBe("exited");
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(700);
 
-    const result = await stopping;
-    expect(result).toMatchObject({
-      ok: false,
-      reason: "timeout",
-      info: { status: "terminate_timeout" },
+    expect(manager.get(info.id)?.status).toBe("exited");
+    await expect(stopping).resolves.toMatchObject({ ok: true });
+  });
+
+  it("ends once when the grace period expires while the logs are closing", async () => {
+    vi.useFakeTimers();
+    using manager = new ProcessManager();
+    const events = collectEvents(manager);
+    const { info, child } = await startLongRunning(manager);
+    child.kill = () => {
+      setTimeout(() => child.finish(0), 2900);
+      return true;
+    };
+    const finish = vi
+      .spyOn(ProcessLogStore.prototype, "finish")
+      .mockImplementation(
+        () => new Promise((resolve) => setTimeout(resolve, 600)),
+      );
+
+    onTestFinished(() => finish.mockRestore());
+
+    const stopping = manager.kill(info.id);
+    await vi.advanceTimersByTimeAsync(4000);
+
+    await expect(stopping).resolves.toMatchObject({
+      ok: true,
+      info: { status: "exited", exitCode: 0, endReason: "exit" },
     });
+    expect(endedInfos(events)).toHaveLength(1);
   });
 
   it("records kill timeout", async () => {
@@ -807,44 +864,25 @@ describe("kill", () => {
     });
   });
 
-  it("does not reclassify a timed-out process on the liveness tick", async () => {
+  it("ends a timed-out process whose close never arrives on the liveness tick", async () => {
     vi.useFakeTimers();
     using manager = new ProcessManager();
     const events = collectEvents(manager);
-    const pending = manager.start("test", "sleep 60", "/tmp");
-    await vi.advanceTimersByTimeAsync(START_EXIT_GRACE_MS);
-    const info = await pending;
-    const child = fakeProcesses.get(info.pid);
-    assert(child, "fake child should exist");
-    // Make kill() a no-op so the process appears unkillable -> timeout.
-    child.kill = () => {
-      child.killed = true;
-      return true;
-    };
+    const { info, child } = await startLongRunning(manager);
+    child.kill = () => true;
 
-    const resultPromise = manager.kill(info.id);
+    const stopping = manager.kill(info.id);
     await vi.advanceTimersByTimeAsync(3000);
-    const result = await resultPromise;
-    assert(!result.ok && result.reason === "timeout", "expected timeout");
-
-    // Now the process dies for real (the OS reaps it). The liveness tick must
-    // NOT reclassify it to killed/lost, clobber endReason, or emit a second
-    // process_ended. The kill() path already finalized it.
-    const endedBefore = events.filter((e) => e.type === "process_ended").length;
+    await stopping;
     fakeProcesses.delete(info.pid);
     await vi.advanceTimersByTimeAsync(5000);
 
-    const endedAfter = events.filter((e) => e.type === "process_ended").length;
-    expect(endedAfter).toBe(endedBefore);
-
-    const record = manager.get(info.id);
-    assert(record, "record should still exist");
-    expect(record).toEqual(
+    expect(endedInfos(events)).toEqual([
       expect.objectContaining({
-        status: "terminate_timeout",
-        endReason: "kill_timeout",
+        status: "killed",
+        signal: expect.objectContaining({ name: "SIGTERM" }),
       }),
-    );
+    ]);
   });
 
   it("returns ok for already-exited process", async () => {

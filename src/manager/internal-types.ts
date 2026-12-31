@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import type { Writable } from "node:stream";
 
 import type {
@@ -45,6 +46,7 @@ interface ProcessPublicState {
  * to expose because they allow direct mutation/control outside manager methods.
  */
 interface ProcessRuntimeState {
+  child: ChildProcess;
   stdin: Writable | null;
   stdinClosed: boolean;
   lastSignalSent: NodeJS.Signals | null;

@@ -96,9 +96,9 @@ process start | processes:command:start | processes:command:adopt
     → transition to terminate_timeout
     → processes:changed { reason: "updated" }
     → return KillResult { ok: false, reason: "timeout" }
-    → no process_ended
-    → no processes:ended
-    → no processes:notification
+    → no process_ended, processes:ended, or processes:notification yet
+    → the process group exits later, on its own or after another stop
+      → process_ended, once, as in the close path above
 
   → /ps:clear removes finished processes
     → processes_changed
@@ -108,7 +108,9 @@ process start | processes:command:start | processes:command:adopt
 A clean exit after an intentional SIGTERM follows the ordinary `process_ended`
 path with `status: "exited"` and `endReason: "exit"`; it is not reclassified
 as `killed`. If the child closes but its process group survives, the stop waits
-for the grace period and follows the timeout path instead. Stop also signals
+for the rest of the group. The process ends with the child's own exit status as
+soon as the group is gone, or the stop follows the timeout path when the grace
+period expires first. Stop also signals
 the process groups led by the job's descendants, so a wrapper that moves into
 its own group (`timeout` calls setpgid) does not outlive it; liveness still
 tracks only the job's own group.
@@ -281,8 +283,8 @@ cross-extension protocol.
 
 - `process_started` — a process was registered and is running.
 - `process_ended` — a process reached a final state (exited, killed, spawn
-  error, or lost). Never emitted for a kill timeout, which is reported by the
-  kill result instead.
+  error, or lost). Emitted once per process. A kill timeout does not emit it; the
+  kill result reports the timeout, and the event follows when the process ends.
 - `process_output_changed` — new output accumulated, carrying appended lines
   and any dropped-line count. Also drives log subscriptions.
 - `processes_changed` — a registry record changed. `reason` is `"updated"`

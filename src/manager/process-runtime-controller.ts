@@ -15,6 +15,7 @@ import type { ManagedProcessRecord } from "./internal-types";
 import { formatProcess } from "./internal-types";
 import {
   FINISHED_RECORD_GRACE_MS,
+  GROUP_EXIT_POLL_MS,
   MAX_FINISHED_RECORDS,
   MAX_TAIL_READ_BYTES,
 } from "./limits";
@@ -43,10 +44,7 @@ export class ProcessRuntimeController {
     ManagedProcessRecord,
     Set<() => void>
   >();
-  private readonly logFinalizations = new WeakMap<
-    ManagedProcessRecord,
-    Promise<void>
-  >();
+  private readonly endings = new WeakMap<ManagedProcessRecord, Promise<void>>();
   private completionSequence = 0;
   private shuttingDown = false;
 
@@ -131,6 +129,7 @@ export class ProcessRuntimeController {
       signal: null,
       errorMessage: null,
       combinedFile: logPaths.combinedFile,
+      child,
       stdin: child.stdin,
       stdinClosed: false,
       lastSignalSent: null,
@@ -166,11 +165,7 @@ export class ProcessRuntimeController {
         managed.endReason = "spawn_error";
         managed.errorMessage = err.message;
       });
-      setImmediate(() => {
-        void this.finishLogs(managed).then(() => {
-          this.transition(managed, "exited");
-        });
-      });
+      setImmediate(() => void this.end(managed, "exited"));
       return managed;
     }
 
@@ -188,7 +183,7 @@ export class ProcessRuntimeController {
     this.wireStdioHandlers(managed, child);
 
     this.emit({ type: "process_started", info: formatProcess(managed) });
-    this.finalizeIfAlreadyClosed(managed, child);
+    this.finalizeIfAlreadyClosed(managed);
     this.ensureWatcherRunning();
 
     return managed;
@@ -201,34 +196,8 @@ export class ProcessRuntimeController {
    * If the child exited but its streams are still open, the pending close
    * event will finalize the record through the normal path.
    */
-  private finalizeIfAlreadyClosed(
-    managed: ManagedProcessRecord,
-    child: ChildProcess,
-  ): void {
-    const exited = child.exitCode !== null || child.signalCode !== null;
-    if (!exited) return;
-
-    const streamsDone =
-      (child.stdout?.destroyed ?? true) && (child.stderr?.destroyed ?? true);
-    if (!streamsDone) return;
-
-    this.releaseRuntimeHandles(managed);
-    if (managed.endTime) return;
-
-    managed.exitCode = child.exitCode;
-    managed.endTime = Date.now();
-
-    if (child.signalCode) {
-      managed.success = false;
-      managed.endReason = "signal";
-      managed.signal = formatSignalInfo(child.signalCode);
-    } else {
-      managed.success = child.exitCode === 0;
-      managed.endReason = "exit";
-      managed.signal = null;
-    }
-    const next = child.signalCode ? "killed" : "exited";
-    void this.finishLogs(managed).then(() => this.transition(managed, next));
+  private finalizeIfAlreadyClosed(managed: ManagedProcessRecord): void {
+    if (isClosed(managed.child)) this.handleClose(managed);
   }
 
   transition(managed: ManagedProcessRecord, next: typeof managed.status): void {
@@ -243,10 +212,7 @@ export class ProcessRuntimeController {
       managed.completionSequence ??= ++this.completionSequence;
       this.emit({ type: "process_ended", info: formatProcess(managed) });
 
-      const waiters = this.terminationWaiters.get(managed);
-      if (waiters?.size && !isProcessGroupAlive(managed.pid)) {
-        for (const finish of waiters) finish();
-      }
+      for (const finish of this.terminationWaiters.get(managed) ?? []) finish();
 
       this.reapOldestFinished();
       this.scheduleFinishedReap();
@@ -265,10 +231,16 @@ export class ProcessRuntimeController {
     this.terminationWaiters.set(managed, waiters);
     return new Promise((resolve) => {
       const timer = setTimeout(finish, graceMs);
+      const groupPoll = setInterval(() => {
+        if (isClosed(managed.child) && !isProcessGroupAlive(managed.pid)) {
+          finish();
+        }
+      }, GROUP_EXIT_POLL_MS);
       waiters.add(finish);
 
       function finish(): void {
         clearTimeout(timer);
+        clearInterval(groupPoll);
         waiters.delete(finish);
         resolve();
       }
@@ -307,7 +279,8 @@ export class ProcessRuntimeController {
     const signal = opts?.signal ?? "SIGTERM";
     const timeoutMs = opts?.timeoutMs ?? 3000;
 
-    if (!LIVE_STATUSES.has(managed.status)) {
+    if (this.endings.has(managed)) {
+      await this.endings.get(managed);
       return { ok: true, info: formatProcess(managed) };
     }
 
@@ -318,7 +291,7 @@ export class ProcessRuntimeController {
       managed.lastSignalSent = signal;
     } catch (error) {
       const err = error as NodeJS.ErrnoException;
-      if (err.code !== "EPERM") {
+      if (err.code !== "EPERM" && err.code !== "ESRCH") {
         return {
           ok: false,
           info: formatProcess(managed),
@@ -328,52 +301,21 @@ export class ProcessRuntimeController {
     }
 
     const graceMs = signal === "SIGKILL" ? 200 : timeoutMs;
-    if (LIVE_STATUSES.has(managed.status) || isProcessGroupAlive(managed.pid)) {
-      await this.waitForTermination(managed, graceMs);
-    }
+    await this.waitForTermination(managed, graceMs);
 
-    const alive = isProcessGroupAlive(managed.pid);
-
-    if (alive) {
+    if (!this.endings.has(managed) && isProcessGroupAlive(managed.pid)) {
       managed.endReason = "kill_timeout";
       managed.signal = formatSignalInfo(signal);
       managed.success = false;
-      // Record the death timestamp so the subsequent `close` event does not
-      // re-transition the process and clobber the timeout result. Without
-      // this, `child.on("close")` sees a null endTime, overwrites endReason
-      // to "signal", and emits a second (reclassified) process_ended.
       managed.endTime = Date.now();
+      this.transition(managed, "terminate_timeout");
+      const info = formatProcess(managed);
       this.output.flush(managed);
       await this.logs.flush(this.logPaths(managed));
-      this.transition(managed, "terminate_timeout");
-      return {
-        ok: false,
-        info: formatProcess(managed),
-        reason: "timeout",
-      };
+      return { ok: false, info, reason: "timeout" };
     }
 
-    if (!LIVE_STATUSES.has(managed.status)) {
-      return { ok: true, info: formatProcess(managed) };
-    }
-
-    if (!managed.endTime) {
-      managed.endTime = Date.now();
-      managed.exitCode = null;
-      managed.success = false;
-    }
-
-    if (managed.lastSignalSent) {
-      managed.endReason = "signal";
-      managed.signal = formatSignalInfo(managed.lastSignalSent);
-    } else {
-      managed.endReason = "lost";
-      managed.signal = null;
-    }
-
-    this.releaseRuntimeHandles(managed);
-    await this.finishLogs(managed);
-    this.transition(managed, "killed");
+    await this.endFromChild(managed);
     return { ok: true, info: formatProcess(managed) };
   }
 
@@ -506,28 +448,7 @@ export class ProcessRuntimeController {
       this.pauseOnBackpressure(managed, child, "stderr");
     });
 
-    child.on("close", (code, signal) => {
-      this.releaseRuntimeHandles(managed);
-      if (managed.endTime) {
-        void this.finishLogs(managed);
-        return;
-      }
-
-      managed.exitCode = code;
-      managed.endTime = Date.now();
-
-      if (signal) {
-        managed.success = false;
-        managed.endReason = "signal";
-        managed.signal = formatSignalInfo(signal);
-      } else {
-        managed.success = code === 0;
-        managed.endReason = "exit";
-        managed.signal = null;
-      }
-      const next = signal ? "killed" : "exited";
-      void this.finishLogs(managed).then(() => this.transition(managed, next));
-    });
+    child.on("close", () => this.handleClose(managed));
 
     child.on("error", (err) => {
       this.handleSpawnError(managed, err);
@@ -543,17 +464,54 @@ export class ProcessRuntimeController {
       `Process error: ${err.message}`,
     );
 
-    if (managed.endTime) return;
+    if (this.endings.has(managed)) return;
 
-    this.releaseRuntimeHandles(managed);
     managed.exitCode = -1;
     managed.success = false;
     managed.endReason = "spawn_error";
     managed.errorMessage = err.message;
     managed.endTime = Date.now();
-    void this.finishLogs(managed).then(() =>
-      this.transition(managed, "exited"),
-    );
+    void this.end(managed, "exited");
+  }
+
+  private handleClose(managed: ManagedProcessRecord): void {
+    this.releaseRuntimeHandles(managed);
+    if (managed.status !== "running" && isProcessGroupAlive(managed.pid)) {
+      return;
+    }
+    void this.endFromChild(managed);
+  }
+
+  private endFromChild(managed: ManagedProcessRecord): Promise<void> {
+    const ending = this.endings.get(managed);
+    if (ending) return ending;
+
+    const { exitCode } = managed.child;
+    const exitSignal =
+      managed.child.signalCode ??
+      (exitCode === null ? managed.lastSignalSent : null);
+
+    managed.endTime = Date.now();
+    managed.exitCode = exitCode;
+    managed.success = exitCode === 0;
+    managed.signal = exitSignal ? formatSignalInfo(exitSignal) : null;
+    if (exitSignal) managed.endReason = "signal";
+    else managed.endReason = exitCode === null ? "lost" : "exit";
+
+    return this.end(managed, exitSignal ? "killed" : "exited");
+  }
+
+  private end(
+    managed: ManagedProcessRecord,
+    status: "exited" | "killed",
+  ): Promise<void> {
+    this.releaseRuntimeHandles(managed);
+    this.output.flush(managed);
+    const ending = this.logs
+      .finish(this.logPaths(managed))
+      .then(() => this.transition(managed, status));
+    this.endings.set(managed, ending);
+    return ending;
   }
 
   private ensureWatcherRunning(): void {
@@ -575,35 +533,13 @@ export class ProcessRuntimeController {
   private livenessTick(): void {
     for (const managed of this.registry.values()) {
       if (!LIVE_STATUSES.has(managed.status)) continue;
-      // A timed-out process was already finalized by kill() (endReason
-      // kill_timeout, endTime set, terminate_timeout status, and a tool
-      // result carrying reason:"timeout"). The tick's job is to detect
-      // autonomous deaths of running processes; reclassifying a finalized
-      // timeout here would clobber endReason/signal to "lost" and emit a
-      // second process_ended. The close handler also bails via the endTime
-      // guard, so the timeout classification is preserved as-is.
-      if (managed.status === "terminate_timeout") continue;
-      if (this.logFinalizations.has(managed)) continue;
+      if (this.endings.has(managed)) continue;
       if (!managed.pid || managed.pid <= 0) continue;
 
       const alive = isProcessGroupAlive(managed.pid);
       if (alive) continue;
 
-      if (!managed.endTime) {
-        managed.endTime = Date.now();
-      }
-
-      this.releaseRuntimeHandles(managed);
-
-      managed.success = false;
-      managed.exitCode = null;
-      managed.endReason = "lost";
-
-      const next = managed.lastSignalSent ? "killed" : "exited";
-      managed.signal = managed.lastSignalSent
-        ? formatSignalInfo(managed.lastSignalSent)
-        : null;
-      void this.finishLogs(managed).then(() => this.transition(managed, next));
+      void this.endFromChild(managed);
     }
   }
 
@@ -618,16 +554,6 @@ export class ProcessRuntimeController {
     const stream = source === "stdout" ? child.stdout : child.stderr;
     stream?.pause();
     void this.logs.waitForDrain(paths, source).then(() => stream?.resume());
-  }
-
-  private finishLogs(managed: ManagedProcessRecord): Promise<void> {
-    const existing = this.logFinalizations.get(managed);
-    if (existing) return existing;
-
-    this.output.flush(managed);
-    const finalization = this.logs.finish(this.logPaths(managed));
-    this.logFinalizations.set(managed, finalization);
-    return finalization;
   }
 
   private logPaths(managed: ManagedProcessRecord) {
@@ -704,4 +630,12 @@ export class ProcessRuntimeController {
     this.output.clear(record.id);
     this.registry.delete(record.id);
   }
+}
+
+function isClosed(child: ChildProcess): boolean {
+  return (
+    (child.exitCode !== null || child.signalCode !== null) &&
+    (child.stdout?.destroyed ?? true) &&
+    (child.stderr?.destroyed ?? true)
+  );
 }

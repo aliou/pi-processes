@@ -139,12 +139,12 @@ is unchanged.
 | `exitCode !== null && exitCode !== 0`       | `crash`   |
 | otherwise                                   | `failure` |
 
-`terminate_timeout` never reaches `process_ended`: `ProcessManager.kill` sets
-`endTime` and transitions to `terminate_timeout`; the `close` handler bails on
-the `endTime` guard. Both transitions (`terminating`, `terminate_timeout`)
-do emit a coarse `processes_changed` event, so external subscribers see the
-state change; the timeout detail itself is carried by the tool result
-(`KillResult.reason: "timeout"`) instead.
+`terminate_timeout` is not a final state and emits no `process_ended`. Both
+transitions (`terminating`, `terminate_timeout`) emit a coarse
+`processes_changed` event, so external subscribers see the state change; the
+timeout detail itself is carried by the tool result
+(`KillResult.reason: "timeout"`). `process_ended` follows, once, when the
+process group exits.
 
 ### Attention resolution
 
@@ -199,17 +199,17 @@ Each block shows the call chain and the notification it produces. "Emit" means
 a `CHANNELS.NOTIFICATION` payload with the shown attention; the delivery
 listener then sends it as a Pi message.
 
-`ProcessRuntimeController.finishLogs` appends final partial lines and awaits
-`ProcessLogStore.finish` before an `exited` or `killed` transition. Consequently,
-`process_ended` and its notification follow completed per-stream and combined
-log writes.
+`ProcessRuntimeController.end` runs once per process. It appends final partial
+lines and awaits `ProcessLogStore.finish` before an `exited` or `killed`
+transition. Consequently, `process_ended` and its notification follow completed
+per-stream and combined log writes.
 
 #### Normal success
 
 ```
 child process exits 0
   ProcessRuntimeController.child.on("close")          src/manager/process-runtime-controller.ts
-    await finishLogs(managed)
+    await end(managed, "exited")
       transition(managed, "exited")
       emit process_ended
         NotificationService.handleEvent               extensions/processes/notifications/service.ts
@@ -305,10 +305,15 @@ manager.kill SIGTERM grace period expires, process still alive
     endReason = "kill_timeout"; endTime = Date.now()
     transition(managed, "terminate_timeout")       (no process_ended emit — not exited/killed; emits processes_changed)
       returns KillResult { ok: false, reason: "timeout" }
-  child.on("close") later → finishLogs(managed), no second process_ended
+  process group exits later                        handleClose, a second kill, or livenessTick
+    end(managed, status)
+      transition(managed, "exited" | "killed")
+        emit process_ended                         once; follows the intentional-stop path
 ```
 
-No notification. The timeout is reported through the tool/command result only.
+The timeout itself is reported through the tool/command result only. The
+intentional-stop marker survives the timeout, so the later end produces one
+`context` message.
 The `terminating` and `terminate_timeout` transitions emit a coarse
 `processes_changed` event (no `process_ended`, which stays reserved for final
 states), so `processes:changed` subscribers observe the state changes without
@@ -382,7 +387,7 @@ The summary is always `context`.
 | external signal          | killed   | context           | `onKilled`   | suppressed             | yes → context                 |
 | intentional stop         | (classified) | context       | —            | —                      | (this is the bypass)          |
 | early exit reported in start result | — | suppressed (failures fail the tool call) | — | — | — |
-| kill timeout             | —        | —                 | —            | —                      | no emit (tool result only)    |
+| kill timeout             | —        | —                 | —            | —                      | no emit until the process ends |
 | log match                | log_match | turn             | matcher `on` | delivered as context   | n/a                           |
 | log-match overflow       | log_match_suppressed | context | —    | —                      | n/a                           |
 

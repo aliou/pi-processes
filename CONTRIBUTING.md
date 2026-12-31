@@ -49,9 +49,8 @@ Pi bundles core packages for extensions. Keep direct imports of these packages i
 - `@earendil-works/pi-ai`
 - `@earendil-works/pi-coding-agent`
 - `@earendil-works/pi-tui`
-- `typebox`
 
-Keep normal third-party runtime dependencies in `dependencies`.
+Keep other runtime dependencies in `dependencies`, including `@earendil-works/pi-schema`, which Pi does not provide to installed extensions.
 
 ## Internal behavior
 

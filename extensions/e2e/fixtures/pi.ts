@@ -22,12 +22,12 @@ export type ScriptedResponse = {
 };
 
 const fixturesDir = fileURLToPath(new URL(".", import.meta.url));
-const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+export const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const scriptDir = fileURLToPath(
   new URL("../../../src/e2e/scripts", import.meta.url),
 );
 
-export function createPiSandbox(name: string) {
+export function createPiSandbox(name: string, packageRoot: string) {
   const root = mkdtempSync(join(tmpdir(), `pi-processes-${name}-`));
   const cwd = join(root, "cwd");
   const agentDir = join(root, "agent");
@@ -48,11 +48,11 @@ export function createPiSandbox(name: string) {
       "--extension",
       join(fixturesDir, "faux-provider.ts"),
       "--extension",
-      join(repoRoot, "extensions/processes/index.ts"),
+      join(packageRoot, "extensions/processes/index.ts"),
       "--extension",
-      join(repoRoot, "extensions/processes-logs/index.ts"),
+      join(packageRoot, "extensions/processes-logs/index.ts"),
       "--extension",
-      join(repoRoot, "extensions/processes-dock/index.ts"),
+      join(packageRoot, "extensions/processes-dock/index.ts"),
     ],
     env: {
       PI_CODING_AGENT_DIR: agentDir,

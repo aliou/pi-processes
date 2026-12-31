@@ -7,34 +7,45 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
+import {
+  arr,
+  bool,
+  compile,
+  obj,
+  opt,
+  str,
+  unsafe,
+} from "@earendil-works/pi-schema";
 import { CHANNELS, type ProcessesEndedPayload } from "../../shared/protocol";
 
-const ResponsesSchema = Type.Array(
-  Type.Object({
-    text: Type.Optional(Type.String()),
-    waitForProcessEnd: Type.Optional(Type.Boolean()),
-    toolCalls: Type.Optional(
-      Type.Array(
-        Type.Object({
-          name: Type.String(),
-          arguments: Type.Record(Type.String(), Type.Any()),
+const ResponsesSchema = arr(
+  obj({
+    text: opt(str()),
+    waitForProcessEnd: opt(bool()),
+    toolCalls: opt(
+      arr(
+        obj({
+          name: str(),
+          arguments: unsafe(),
         }),
       ),
     ),
   }),
 );
 
+const responsesValidator = compile(ResponsesSchema, { coerce: true });
+
 const endedProcesses = new Set<string>();
 const processEndWaiters = new Map<string, () => void>();
 
 const responseFile = process.env.PI_PROCESSES_E2E_RESPONSES;
 if (!responseFile) throw new Error("PI_PROCESSES_E2E_RESPONSES is required");
-const responses = Value.Parse(
-  ResponsesSchema,
+const parsed = responsesValidator.parse(
   JSON.parse(readFileSync(responseFile, "utf8")),
 );
+if (!parsed.ok)
+  throw new Error(`invalid responses file: ${JSON.stringify(parsed.errors)}`);
+const responses = parsed.value;
 const faux = fauxProvider({
   provider: "faux",
   models: [{ id: "faux-1", reasoning: false }],
@@ -52,7 +63,7 @@ faux.setResponses(
 );
 
 function resolveProcessId(
-  args: JsonObject,
+  args: unknown,
   context: TranscriptContext,
 ): JsonObject {
   return JSON.parse(

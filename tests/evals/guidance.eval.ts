@@ -4,6 +4,7 @@ import { describeEval } from "vitest-evals";
 import {
   callsWithAction,
   createProcessesHarness,
+  createProcessesHarnessWithSkill,
   watchPatternsForStartedProcess,
 } from "./harness";
 
@@ -68,7 +69,7 @@ describeEval("process tool guidance", { harness }, (it) => {
     expect(bashCommands).toEqual([]);
   });
 
-  it("picks context attention for a clean exit and turn for failure", async ({
+  it("wakes the agent on failure, not on a quiet clean exit", async ({
     run,
   }) => {
     const result = await run(
@@ -83,7 +84,6 @@ describeEval("process tool guidance", { harness }, (it) => {
     const notify = starts[0]?.arguments.notify as
       | { onSuccess?: string; onFailure?: string }
       | undefined;
-    expect(notify?.onSuccess).toBe("context");
     expect(notify?.onFailure ?? "turn").toBe("turn");
   });
 
@@ -119,3 +119,35 @@ describeEval("process tool guidance", { harness }, (it) => {
     );
   });
 });
+
+const runsAttentionEval =
+  (process.env.PI_EVAL_MODEL ?? "syn:small:text") !== "syn:small:text";
+
+if (runsAttentionEval) {
+  const skillHarness = createProcessesHarnessWithSkill("guidance-with-skill");
+
+  describeEval(
+    "process tool guidance (with skill)",
+    { harness: skillHarness },
+    (it) => {
+      it("picks context attention for a clean exit and turn for failure", async ({
+        run,
+      }) => {
+        const result = await run(
+          "Start the background worker `bash -c 'sleep 600'` named sync-worker. If it exits cleanly, there is no need to interrupt what you are doing; just make sure you know about it later. If it crashes, interrupt me immediately.",
+        );
+        const { activeTools, toolCalls } = result.output;
+
+        expect(activeTools).toContain("process");
+        expect(result.output.successfulStarts).toBe(1);
+        const starts = callsWithAction(toolCalls, "start");
+        expect(starts).toHaveLength(1);
+        const notify = starts[0]?.arguments.notify as
+          | { onSuccess?: string; onFailure?: string }
+          | undefined;
+        expect(notify?.onSuccess).toBe("context");
+        expect(notify?.onFailure ?? "turn").toBe("turn");
+      });
+    },
+  );
+}

@@ -9,12 +9,17 @@ import {
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { CHANNELS, type ProcessesEndedPayload } from "../../shared/protocol";
+import {
+  CHANNELS,
+  type ProcessesEndedPayload,
+  type ProcessesOutputChangedPayload,
+} from "../../shared/protocol";
 
 const ResponsesSchema = Type.Array(
   Type.Object({
     text: Type.Optional(Type.String()),
     waitForProcessEnd: Type.Optional(Type.Boolean()),
+    waitForOutput: Type.Optional(Type.Boolean()),
     toolCalls: Type.Optional(
       Type.Array(
         Type.Object({
@@ -28,6 +33,8 @@ const ResponsesSchema = Type.Array(
 
 const endedProcesses = new Set<string>();
 const processEndWaiters = new Map<string, () => void>();
+const processesWithOutput = new Set<string>();
+const outputWaiters = new Map<string, () => void>();
 
 const responseFile = process.env.PI_PROCESSES_E2E_RESPONSES;
 if (!responseFile) throw new Error("PI_PROCESSES_E2E_RESPONSES is required");
@@ -42,6 +49,7 @@ const faux = fauxProvider({
 faux.setResponses(
   responses.map((response) => async (context: TranscriptContext) => {
     if (response.waitForProcessEnd) await waitForProcessEnd(context);
+    if (response.waitForOutput) await waitForOutput(context);
     return fauxAssistantMessage([
       ...(response.text === undefined ? [] : [fauxText(response.text)]),
       ...(response.toolCalls ?? []).map((call) =>
@@ -96,6 +104,23 @@ async function waitForProcessEnd(context: TranscriptContext): Promise<void> {
   });
 }
 
+async function waitForOutput(context: TranscriptContext): Promise<void> {
+  const id = latestProcess(context);
+  if (processesWithOutput.has(id)) return;
+
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      outputWaiters.delete(id);
+      reject(new Error(`Timed out waiting for output from process ${id}`));
+    }, 5_000);
+    outputWaiters.set(id, () => {
+      clearTimeout(timeout);
+      resolve();
+    });
+    if (processesWithOutput.has(id)) outputWaiters.get(id)?.();
+  });
+}
+
 export default function fauxProviderExtension(pi: ExtensionAPI): void {
   pi.registerProvider(faux.provider);
   pi.events.on(CHANNELS.ENDED, (payload) => {
@@ -103,5 +128,11 @@ export default function fauxProviderExtension(pi: ExtensionAPI): void {
     endedProcesses.add(info.id);
     processEndWaiters.get(info.id)?.();
     processEndWaiters.delete(info.id);
+  });
+  pi.events.on(CHANNELS.OUTPUT_CHANGED, (payload) => {
+    const info = payload as ProcessesOutputChangedPayload;
+    processesWithOutput.add(info.id);
+    outputWaiters.get(info.id)?.();
+    outputWaiters.delete(info.id);
   });
 }

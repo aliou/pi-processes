@@ -243,7 +243,7 @@ Exit attention:
 Log match watches (`notify.logMatches`, up to 20, each pattern up to 500 chars):
 
 - `pattern` — required. Literal by default; regex when `mode: "regex"`. Empty patterns are rejected.
-- `mode` — `literal` (default) or `regex`.
+- `mode` — `literal` (default) or `regex`. A regex can start with inline flags: `(?i)error|fail`. Supported flags: `i`, `m`, `s`.
 - `stream` — `stdout`, `stderr`, or `both` (default). Scope to cut noise.
 - `repeat` — `false` (default) fires once; `true` fires on every match.
 - `on` — `turn`, `context`, or `ignore`. Overrides the default attention for that watch. Defaults to `turn`.

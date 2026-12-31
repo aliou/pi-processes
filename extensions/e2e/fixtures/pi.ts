@@ -15,6 +15,7 @@ import type { JsonObject } from "@earendil-works/pi-ai";
 export type ScriptedResponse = {
   text?: string;
   waitForProcessEnd?: boolean;
+  waitForOutput?: boolean;
   toolCalls?: Array<{
     name: string;
     arguments: JsonObject;

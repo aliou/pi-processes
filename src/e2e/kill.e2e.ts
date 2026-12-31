@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { assert, expect, vi } from "vitest";
 import { ProcessManager } from "../manager";
 import { test } from "./fixtures";
-import { collectEvents } from "./utils";
+import { collectEvents, waitForEnd } from "./utils";
 
 const escapeGroupBinary = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -52,6 +52,64 @@ test("reports one clean exit when a process handles SIGTERM", async ({
     ),
   ).toHaveLength(1);
   expect(elapsed).toBeLessThan(2000);
+});
+
+test("a process that exits after a stop timeout ends once and can be cleared", async ({
+  cwd,
+  addFile,
+}) => {
+  using manager = new ProcessManager();
+  const events = collectEvents(manager);
+  addFile(
+    "slow-stop.sh",
+    'trap "" TERM\necho ready\nwhile [ ! -f release ]; do sleep 0.05; done\n',
+  );
+  const info = await manager.start("slow-stop", "bash ./slow-stop.sh", cwd);
+  await vi.waitFor(() => {
+    expect(manager.getOutput(info.id)?.stdout).toContain("ready");
+  });
+
+  const result = await manager.kill(info.id, { timeoutMs: 200 });
+  expect(result).toMatchObject({ ok: false, reason: "timeout" });
+
+  addFile("release");
+  const ended = await waitForEnd(manager, info.id);
+
+  expect(ended).toMatchObject({
+    status: "exited",
+    success: true,
+    exitCode: 0,
+    endReason: "exit",
+  });
+  expect(events.filter((event) => event.type === "process_ended")).toHaveLength(
+    1,
+  );
+  expect(manager.clearFinished()).toBe(1);
+});
+
+test("a process whose group outlives the first stop ends once", async ({
+  cwd,
+}) => {
+  using manager = new ProcessManager();
+  const events = collectEvents(manager);
+  const info = await manager.start(
+    "survivor",
+    "(trap '' TERM; echo ready; exec sleep 60 >/dev/null 2>&1 </dev/null) & wait",
+    cwd,
+  );
+  await vi.waitFor(() => {
+    expect(manager.getOutput(info.id)?.stdout).toContain("ready");
+  });
+
+  const stopped = await manager.kill(info.id, { timeoutMs: 300 });
+  expect(stopped).toMatchObject({ ok: false, reason: "timeout" });
+  expect(events.some((event) => event.type === "process_ended")).toBe(false);
+
+  const forced = await manager.kill(info.id, { signal: "SIGKILL" });
+  expect(forced).toMatchObject({ ok: true, info: { status: "killed" } });
+  expect(events.filter((event) => event.type === "process_ended")).toHaveLength(
+    1,
+  );
 });
 
 test("stop also ends a command that moved to its own process group", async ({

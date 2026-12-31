@@ -1,3 +1,4 @@
+import { ChildProcess } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { ManagedProcessRecord } from "./internal-types";
 import { ProcessRegistry } from "./process-registry";
@@ -23,6 +24,7 @@ function makeRecord(
     signal: null,
     errorMessage: null,
     combinedFile: "/tmp/combined.log",
+    child: new ChildProcess(),
     stdin: null,
     stdinClosed: false,
     lastSignalSent: null,

@@ -42,6 +42,7 @@ interface NotifyMatchMark {
 
 export interface DockController {
   actions: DockActions;
+  isOpen: () => boolean;
   refresh: () => void;
   dispose: () => void;
 }
@@ -473,6 +474,7 @@ export function setupDockWidgets(
 
   return {
     actions,
+    isOpen: () => state.getState().visibility !== "closed",
     refresh: hardRefresh,
     dispose: () => {
       if (disposed) return;

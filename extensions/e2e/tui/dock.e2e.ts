@@ -40,3 +40,32 @@ test("shows real process output in the dock UI", async () => {
     await tui.stop();
   }
 });
+
+test("explains why the dock stays closed when every process has finished", async () => {
+  const tui = new PiTui(
+    "dock-finished",
+    [
+      {
+        toolCalls: [
+          {
+            name: "process",
+            arguments: {
+              action: "start",
+              name: "dock-worker",
+              command: "sleep 0.5",
+            },
+          },
+        ],
+      },
+      { waitForProcessEnd: true, text: "dock process ended" },
+    ],
+    "start the process",
+  );
+  try {
+    await tui.waitFor("dock process ended");
+    tui.input("/ps:dock expand\r");
+    await tui.waitFor("No running processes to show in the dock.");
+  } finally {
+    await tui.stop();
+  }
+});

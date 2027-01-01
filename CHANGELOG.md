@@ -1,5 +1,20 @@
 # @aliou/pi-processes
 
+## 0.15.1
+
+### Patch Changes
+
+- 7f94ec8: Show a message when `/ps:dock` has no running process to display.
+- 03a7498: - Stop waking the agent when you stop a process on purpose.
+  - Always report an intentional stop, even with `onKilled: "ignore"`.
+- 470c5f0: - Stop leaving an untracked process running when its log files cannot be created.
+  - Remove partial log files when a start fails.
+- f6b41ca: Show each line once when a log view opens while output is flowing.
+- c5fa85e: Keep the lines a process prints in `/ps:logs` while another tab is selected.
+- 6c76090: - End a process that exits after a stop timed out, so `/ps:clear` can remove it.
+  - Report one end when part of a stopped process outlives its main command.
+  - Report success when a command exits cleanly but leaves a background helper running.
+
 ## 0.15.0
 
 ### Minor Changes

@@ -68,7 +68,7 @@ export default async function processesExtension(
       notificationService.getWakeConditions(id),
     ),
     registerCommandHandlers(pi.events, manager, notifications),
-    registerLogSubscriptions(pi.events, manager),
+    registerLogSubscriptions(pi.events, manager, getConfig),
     registerNotificationDelivery(pi.events, pi),
   ];
 

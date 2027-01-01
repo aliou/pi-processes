@@ -1,9 +1,10 @@
-import { createEventBus } from "@earendil-works/pi-coding-agent";
+import { createEventBus, type EventBus } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ProcessManager } from "../../../src/manager";
 import type { ManagerEvent, ProcessInfo } from "../../../src/types";
 import { CHANNELS } from "../../shared/protocol";
+import { DEFAULT_CONFIG } from "../config/defaults";
 import { registerLogSubscriptions } from "./subscriptions";
 
 function makeInfo(overrides: Partial<ProcessInfo> = {}): ProcessInfo {
@@ -40,13 +41,44 @@ function createFakeManager() {
       };
     },
   } as unknown as ProcessManager;
+  const emit = (event: ManagerEvent): void => {
+    for (const listener of listeners) listener(event);
+  };
 
   return {
     manager,
-    emit(event: ManagerEvent): void {
-      for (const listener of listeners) listener(event);
+    emit,
+    emitOutput(...texts: string[]): void {
+      emit({
+        type: "process_output_changed",
+        id: "proc_1",
+        appendedText: stdoutLines(...texts),
+      });
+    },
+    end(): void {
+      const info = makeInfo({ status: "exited" });
+      vi.mocked(manager.get).mockReturnValue(info);
+      emit({ type: "process_ended", info });
     },
   };
+}
+
+function stdoutLines(...texts: string[]) {
+  return texts.map((text) => ({ type: "stdout" as const, text }));
+}
+
+function subscribe(
+  events: EventBus,
+  options: { tailLines?: number } = {},
+): unknown {
+  const reply = vi.fn();
+  events.emit(CHANNELS.LOGS_SUBSCRIBE, {
+    subscriberId: "sub_1",
+    processId: "proc_1",
+    ...options,
+    reply,
+  });
+  return reply.mock.calls[0][0].initialLines;
 }
 
 describe("registerLogSubscriptions", () => {
@@ -55,7 +87,7 @@ describe("registerLogSubscriptions", () => {
     const fake = createFakeManager();
     const reply = vi.fn();
 
-    registerLogSubscriptions(events, fake.manager);
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
     events.emit(CHANNELS.LOGS_SUBSCRIBE, {
       subscriberId: "sub_1",
       processId: "proc_1",
@@ -70,12 +102,71 @@ describe("registerLogSubscriptions", () => {
     });
   });
 
+  it("starts a view at the last line sent and continues with later lines", () => {
+    const events = createEventBus();
+    const fake = createFakeManager();
+    const chunk = vi.fn();
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
+    events.on(CHANNELS.LOGS_CHUNK, chunk);
+    vi.mocked(fake.manager.getCombinedOutput).mockReturnValue(
+      stdoutLines("one", "two", "three"),
+    );
+
+    fake.emitOutput("one", "two");
+    const initialLines = subscribe(events);
+    fake.emitOutput("three");
+
+    expect(initialLines).toEqual(stdoutLines("one", "two"));
+    expect(chunk).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ lines: stdoutLines("three") }),
+    );
+  });
+
+  it("limits the initial lines to the requested tail", () => {
+    const events = createEventBus();
+    const fake = createFakeManager();
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
+
+    fake.emitOutput("one", "two", "three");
+
+    expect(subscribe(events, { tailLines: 2 })).toEqual(
+      stdoutLines("two", "three"),
+    );
+  });
+
+  it("keeps no more sent lines than the configured history", () => {
+    const events = createEventBus();
+    const fake = createFakeManager();
+    registerLogSubscriptions(events, fake.manager, () => ({
+      ...DEFAULT_CONFIG,
+      output: { ...DEFAULT_CONFIG.output, maxOutputLines: 2 },
+    }));
+
+    fake.emitOutput("one");
+    fake.emitOutput("two");
+    fake.emitOutput("three");
+
+    expect(subscribe(events)).toEqual(stdoutLines("two", "three"));
+  });
+
+  it("reads the log file once the process has ended, even after late output", () => {
+    const events = createEventBus();
+    const fake = createFakeManager();
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
+
+    fake.emitOutput("one");
+    fake.end();
+    fake.emitOutput("late");
+
+    expect(subscribe(events)).toEqual(stdoutLines("initial"));
+  });
+
   it("rejects unknown processes", () => {
     const events = createEventBus();
     const fake = createFakeManager();
     const reply = vi.fn();
 
-    registerLogSubscriptions(events, fake.manager);
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
     events.emit(CHANNELS.LOGS_SUBSCRIBE, {
       subscriberId: "sub_1",
       processId: "missing",
@@ -95,7 +186,7 @@ describe("registerLogSubscriptions", () => {
 
     vi.mocked(fake.manager.getCombinedOutput).mockReturnValue(null);
 
-    registerLogSubscriptions(events, fake.manager);
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
     events.emit(CHANNELS.LOGS_SUBSCRIBE, {
       subscriberId: "sub_1",
       processId: "proc_1",
@@ -114,7 +205,7 @@ describe("registerLogSubscriptions", () => {
     const chunk = vi.fn();
     const appendedText = [{ type: "stderr" as const, text: "line" }];
 
-    registerLogSubscriptions(events, fake.manager);
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
     events.on(CHANNELS.LOGS_CHUNK, chunk);
     events.emit(CHANNELS.LOGS_SUBSCRIBE, {
       subscriberId: "sub_1",
@@ -138,7 +229,7 @@ describe("registerLogSubscriptions", () => {
     const fake = createFakeManager();
     const chunk = vi.fn();
 
-    registerLogSubscriptions(events, fake.manager);
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
     events.on(CHANNELS.LOGS_CHUNK, chunk);
     events.emit(CHANNELS.LOGS_SUBSCRIBE, {
       subscriberId: "sub_1",
@@ -169,7 +260,7 @@ describe("registerLogSubscriptions", () => {
     const chunk = vi.fn();
     const appendedText = [{ type: "stdout" as const, text: "line" }];
 
-    registerLogSubscriptions(events, fake.manager);
+    registerLogSubscriptions(events, fake.manager, () => DEFAULT_CONFIG);
     events.on(CHANNELS.LOGS_CHUNK, chunk);
     events.emit(CHANNELS.LOGS_SUBSCRIBE, {
       subscriberId: "sub_1",
@@ -199,7 +290,11 @@ describe("registerLogSubscriptions", () => {
     const chunk = vi.fn();
     const appendedText = [{ type: "stdout" as const, text: "line" }];
 
-    const dispose = registerLogSubscriptions(events, fake.manager);
+    const dispose = registerLogSubscriptions(
+      events,
+      fake.manager,
+      () => DEFAULT_CONFIG,
+    );
     events.on(CHANNELS.LOGS_CHUNK, chunk);
     events.emit(CHANNELS.LOGS_SUBSCRIBE, {
       subscriberId: "sub_1",

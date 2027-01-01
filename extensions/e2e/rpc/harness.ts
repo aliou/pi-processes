@@ -1,8 +1,16 @@
 import { RpcClient } from "@earendil-works/pi-coding-agent";
-import { createPiSandbox, type ScriptedResponse } from "../fixtures/pi";
+import {
+  createPiSandbox,
+  repoRoot,
+  type ScriptedResponse,
+} from "../fixtures/pi";
 
-export async function startRpc(name: string, responses: ScriptedResponse[]) {
-  const sandbox = createPiSandbox(name);
+export async function startRpc(
+  name: string,
+  responses: ScriptedResponse[],
+  packageRoot = repoRoot,
+) {
+  const sandbox = createPiSandbox(name, packageRoot);
   sandbox.setResponses(responses);
   const client = new RpcClient({
     cliPath: sandbox.cliPath,

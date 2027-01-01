@@ -1,6 +1,10 @@
 import { Terminal } from "@xterm/headless";
 import { type IPty, spawn } from "node-pty";
-import { createPiSandbox, type ScriptedResponse } from "../fixtures/pi";
+import {
+  createPiSandbox,
+  repoRoot,
+  type ScriptedResponse,
+} from "../fixtures/pi";
 
 export class PiTui {
   readonly sandbox: ReturnType<typeof createPiSandbox>;
@@ -13,7 +17,7 @@ export class PiTui {
     responses: ScriptedResponse[],
     initialPrompt?: string,
   ) {
-    this.sandbox = createPiSandbox(name);
+    this.sandbox = createPiSandbox(name, repoRoot);
     this.sandbox.setResponses(responses);
     this.terminal = new Terminal({
       cols: 100,

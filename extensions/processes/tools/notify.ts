@@ -12,8 +12,8 @@ import type { NotifyParamsType } from "./schema";
 export const MAX_NOTIFY_LOG_MATCHERS = MAX_LOG_MATCHERS_PER_PROCESS;
 export const MAX_NOTIFY_PATTERN_LENGTH = MAX_LOG_MATCH_PATTERN_LENGTH;
 
-// Input arrives already validated against the TypeBox schema in ./schema.ts
-// (Pi validates tool call arguments before execute). Only semantic checks the
+// Input arrives already validated against the schema in ./schema.ts (Pi
+// validates tool call arguments before execute). Only semantic checks the
 // schema cannot express remain here: whitespace-only patterns (would match
 // every line) and regex validity.
 

@@ -1,5 +1,6 @@
 import type { ProcessManager } from "../../../../src/manager";
 import { LIVE_STATUSES } from "../../../../src/types";
+import { compileRegex } from "../../../../src/utils/match-line";
 import type {
   LogMatcherConfig,
   NotificationRegistry,
@@ -211,7 +212,7 @@ function normalizeWatchRemoveSpecs(
 
       if (item.mode === "regex") {
         try {
-          new RegExp(item.pattern);
+          compileRegex(item.pattern);
         } catch (error) {
           const message =
             error instanceof Error ? error.message : String(error);

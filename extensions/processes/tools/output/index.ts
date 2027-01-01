@@ -7,7 +7,10 @@ import {
 import type { ProcessManager } from "../../../../src/manager";
 import { stripAnsi } from "../../../../src/utils";
 import type { LineMatchMode } from "../../../../src/utils/match-line";
-import { compileLineMatcher } from "../../../../src/utils/match-line";
+import {
+  compileLineMatcher,
+  compileRegex,
+} from "../../../../src/utils/match-line";
 import {
   DEFAULT_OUTPUT_TAIL_LINES,
   MAX_OUTPUT_BYTES,
@@ -288,7 +291,7 @@ function clampTailLines(value: number | undefined): number {
 
 function validateRegex(pattern: string): void {
   try {
-    new RegExp(pattern);
+    compileRegex(pattern);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(

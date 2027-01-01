@@ -29,6 +29,27 @@ export function compileLineMatcher(
     return (line) => line.includes(pattern);
   }
 
-  const regex = new RegExp(pattern);
+  const regex = compileRegex(pattern);
   return (line) => regex.test(line);
+}
+
+const LEADING_INLINE_FLAGS = /^\(\?([a-zA-Z]+)\)/;
+
+export function compileRegex(pattern: string): RegExp {
+  const inlineFlags = LEADING_INLINE_FLAGS.exec(pattern);
+  if (!inlineFlags) return new RegExp(pattern);
+
+  const [group, flags] = inlineFlags;
+  const unsupported = flags.replace(/[ims]/g, "");
+  if (unsupported) {
+    throw new Error(
+      `unsupported inline flag: ${unsupported} (supported: i, m, s)`,
+    );
+  }
+
+  const source = pattern.slice(group.length);
+  if (source.trim().length === 0) {
+    throw new Error("inline flags need a pattern after them");
+  }
+  return new RegExp(source, flags);
 }

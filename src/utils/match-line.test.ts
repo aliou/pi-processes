@@ -46,6 +46,34 @@ describe("compileLineMatcher", () => {
       expect(matcher("")).toBe(false);
     });
 
+    it.each([
+      { pattern: "(?i)error|fail", line: "BUILD FAILED" },
+      { pattern: "(?m)^ready$", line: "ready" },
+      { pattern: "(?s)^start.end$", line: "start\nend" },
+      { pattern: "(?is)^start.end$", line: "START\nEND" },
+    ])("applies the leading inline flags of $pattern", ({ pattern, line }) => {
+      expect(compileLineMatcher(pattern, "regex")(line)).toBe(true);
+    });
+
+    it("stays case-sensitive without inline flags", () => {
+      expect(compileLineMatcher("error", "regex")("ERROR")).toBe(false);
+    });
+
+    it.each(["(?x)error", "(?ix)error"])(
+      "rejects the unsupported inline flag of %s",
+      (pattern) => {
+        expect(() => compileLineMatcher(pattern, "regex")).toThrow(
+          "unsupported inline flag: x",
+        );
+      },
+    );
+
+    it("rejects inline flags without a pattern", () => {
+      expect(() => compileLineMatcher("(?i)", "regex")).toThrow(
+        "inline flags need a pattern",
+      );
+    });
+
     it("supports regex flags via pattern", () => {
       const matcher = compileLineMatcher("error(?=:)", "regex");
       expect(matcher("error: something broke")).toBe(true);

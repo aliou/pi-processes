@@ -1,3 +1,4 @@
+import { compileRegex } from "../../../src/utils/match-line";
 import {
   MAX_LOG_MATCH_PATTERN_LENGTH,
   MAX_LOG_MATCHERS_PER_PROCESS,
@@ -78,7 +79,7 @@ function normalizeLogMatch(
 
 function validateRegex(pattern: string, path: string): void {
   try {
-    new RegExp(pattern);
+    compileRegex(pattern);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
